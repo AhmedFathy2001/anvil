@@ -4,7 +4,8 @@ import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
 import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, leastOf, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
 import { dealLadders, dropPay, groupPoints, groupSize, huntHours, levelSplit, pacedPool, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
-import { deal, pointsOf, rowOf, titleOf } from '../src/lib/boardGen/deal';
+import { huntSets, SET_ITEMS } from '../src/lib/boardGen/sets';
+import { deal, pointsOf, rowOf, setPoints, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
 import { applyTheme, themeOf, THEMES } from '../src/lib/boardGen/themes';
 import { MIXES } from '../src/lib/boardGen/types';
@@ -458,4 +459,68 @@ test('a Point Hunt climbs higher for a sweaty clan, a big team and a long event'
   // What the tile stores stays the ordinary time, whatever pace it was dealt at.
   const each = pacedPool(pool, 'sweaty').find((t) => t.id === 'idea:each-raid')!;
   assert.equal(rowOf(deal(each, 10), null).effortConfig!.expectedHours, rowOf(deal(find('idea:each-raid'), 10), null).effortConfig!.expectedHours);
+});
+
+test('skill is paid as well as time: awakened bosses beat Sol Heredit, and all four beat any one', () => {
+  const pts = (id: string) => pointsOf(deal(find(id), 1));
+  const four = ['duke sucellus', 'vardorvis', 'whisperer', 'leviathan'].map((n) => pts(`feat:${n} (awakened)`));
+  const sol = pts('kc:solHeredit');
+  assert.ok(four.slice(1).every((p) => p > sol) && four[0] > 60, `${four} against Sol ${sol}`);
+  assert.ok(pts('feat:awakened-set') >= four.reduce((a, p) => a + p, 0), 'blood torva is worth the four of them');
+  assert.ok(sol < pts('idea:colo-fast') && pts('idea:colo-fast') < pts('idea:inferno-fast'));
+  const jads = ['third', 'fourth', 'fifth', 'sixth'].map((n) => pts(`feat:tzhaar-ket-rak's ${n} challenge`));
+  assert.deepEqual([...jads].sort((a, b) => a - b), jads, 'each Jad challenge pays more than the last');
+  assert.equal(new Set(jads).size, 4);
+  // Learning a fight is paid once, not again on every step.
+  const hmt = rungsOf({ group: 'x', name: 'x', task: find('kc:theatreOfBloodHardMode'), steps: [1, 2], extras: [], lock: false });
+  assert.ok(hmt[0].points > hmt[1].points);
+});
+
+test("a boss asks for its big drop, not the one everybody gets", () => {
+  assert.ok(!pool.some((t) => /frozen cache|tablet$|quartz$/i.test(t.label) && t.kind === 'drop'));
+  const first = (s: LadderSettings, group: string) => seeds.slice(0, 20).flatMap((seed) => dealLadders({ pool: pacedPool(pool, s.pace), settings: s, seed }).groups.filter((g) => g.group === group && g.extras.length).map((g) => g.extras.map((e) => e.label)));
+  const small = hunt({}, 100);
+  const big = hunt({ days: 30, team: 40, pace: 'sweaty', perLevel: levelSplit('hard', 300) });
+  const muspah = [...first(small, 'phantomMuspah'), ...first(big, 'phantomMuspah')];
+  assert.ok(muspah.length && muspah.every((l) => l[0] === 'Venator shard'), JSON.stringify(muspah));
+  for (const [group, no] of [['krilTsutsaroth', 'Steam battlestaff'], ['commanderZilyana', "Saradomin's light"]]) assert.ok(first(small, group).every((l) => l[0] !== no), group);
+  const tob = first(big, 'theatreOfBlood');
+  assert.ok(tob.length && tob.every((l) => l[0] === 'Scythe of vitur'), JSON.stringify(tob));
+  assert.ok(first(small, 'theatreOfBlood').every((l) => l[0] !== 'Scythe of vitur'), 'ten players in two weeks are not sent for a Scythe');
+});
+
+const huntPool = [...pool, ...huntSets(pool)];
+
+test('a set pays piece by piece, each at its own grind, with a bonus for the lot', () => {
+  const names = new Set([...clogItemLabels()].map(([, name]) => name.toLowerCase()));
+  assert.deepEqual(SET_ITEMS.filter((n) => !names.has(n.toLowerCase())), []);
+  const sets = huntSets(pool);
+  assert.equal(sets.length, 25, 'every set could be priced');
+  for (const t of sets) {
+    const p = setPoints(t, 20)!;
+    const row = rowOf(deal(t), 1, 20);
+    assert.equal(row.points, p.bonus);
+    assert.deepEqual(row.parts!.map((x) => x.points), p.pieces);
+    assert.equal(p.total, p.bonus + p.pieces.reduce((a, x) => a + x, 0));
+    const rule = validateComboRule(row.comboRule, row.parts!.length);
+    assert.ok(rule.ok && rule.value.pieces && rule.value.mode === 'all', t.label);
+  }
+  const soul = setPoints(sets.find((t) => t.id === 'set:soulreaper')!)!;
+  assert.equal(new Set(soul.pieces).size, 4, 'four different grinds');
+});
+
+test('a Point Hunt never asks for a set and one of its pieces, and still fits its size', () => {
+  for (const [count, more] of [[60, { team: 5, days: 7 }], [100, {}], [300, { days: 30, team: 40, pace: 'sweaty' as const }]] as const) for (const seed of seeds.slice(0, 12)) {
+    const s = hunt(more, count);
+    const { groups, short } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed });
+    const got = groups.flatMap((g) => g.extras);
+    const ids = new Set(got.map((t) => t.id));
+    for (const t of got) assert.ok(![...(t.covers ?? []), ...(t.replaces ?? [])].some((id) => ids.has(id)), t.label);
+    assert.ok(!ids.has('feat:awakened-set') && !ids.has('idea:hilts'), 'the plain version gives way to the set');
+    assert.equal(groups.reduce((a, g) => a + groupSize(g), 0) + short, count);
+    assert.ok(short <= count * 0.04, `${count} tiles, seed ${seed}: ${short} short`);
+    if (count >= 100) assert.ok(got.some((t) => t.pieces), 'a set on every list');
+  }
+  const { groups } = dealLadders({ pool: huntPool, settings: hunt({ out: ['set:awakened'], perLevel: [0, 0, 0, 0, 60] }), seed: 4 });
+  assert.ok(groups.some((g) => g.extras.some((t) => t.id.includes('(awakened)') || t.id === 'feat:awakened-set')), 'left out, its fights come back');
 });

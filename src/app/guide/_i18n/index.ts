@@ -101,6 +101,7 @@ export const GUIDE_PAGES = [
   'streaming-for-clans',
   'people',
   'staff-roles',
+  'ranks-points',
   'supporter',
   'side-panel',
   'clan-boosts',

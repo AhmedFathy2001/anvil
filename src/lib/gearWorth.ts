@@ -29,8 +29,9 @@
  * Pure: the item data and prices come in, so tests need no database.
  */
 
-export type WorthHow = 'market' | 'form' | 'kit' | 'noKit' | 'made' | 'upgrade' | 'none';
+export type WorthHow = 'market' | 'form' | 'kit' | 'noKit' | 'made' | 'upgrade' | 'custom' | 'none';
 
+/** 'custom' is a clan's own price (lib/gearPrices), over any other. */
 export interface ItemWorth {
   /** What the item counts for, gp. */
   gp: number;
@@ -237,6 +238,7 @@ export function worthNotes(w: ItemWorth, name: (id: number) => string, opts: { l
   const kits = (w.kitIds ?? []).map(name);
   const plus = kits.length ? ` plus ${kits.join(' and ')}` : '';
   if (w.how === 'none') out.push('no market price');
+  else if (w.how === 'custom') out.push('clan price');
   else if (w.how === 'form' && base) out.push(`priced as ${base}`);
   else if (w.how === 'kit' || w.how === 'made') out.push(base ? `priced as ${base}${plus}` : `priced as ${kits.join(' and ')}`);
   else if (w.how === 'noKit') out.push(base ? `priced as ${base}${plus}, kit not counted` : `priced as ${kits.join(' and ')}, the rest not counted`);

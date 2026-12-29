@@ -99,7 +99,7 @@ export function LevelGuide({ pool }: { pool: readonly PoolTask[] }) {
   return (
     <div className="space-y-3 rounded-xl border border-card-border bg-brown-dark p-4">
       <p className="max-w-[70ch] text-sm text-text-muted">
-        Hours say how long something takes. The level says how few people can do it, so Hard Mode Theatre and an awakened boss sit above the normal ones. Points use both.
+        Hours say how long something takes. The level says how few people can do it, so Hard Mode Theatre and an awakened boss sit above the normal ones. Points use both, and a fight that takes a lot of learning pays for that on top, however quickly it is over.
       </p>
       {[...LEVELS].reverse().map((l) => {
         const names = [...new Set(pool.filter((t) => t.level === l.level && t.star && (t.kind === 'count' || t.kind === 'feat')).map((t) => t.groupName))].sort();

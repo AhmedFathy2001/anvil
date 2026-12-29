@@ -22,7 +22,7 @@ import { capMessage, newMemberAllowance, syncCapGrace } from '@/lib/member-cap';
 import { getInGameClanName } from '@/lib/pluginConfig';
 import { log } from '@/lib/logger';
 import { recordJoinDates } from '@/lib/rosterJoinDates';
-import { RANK_NUMBERS_KEY, parseRankNumbers, rankNumbersFrom } from '@/lib/rankRules';
+import { RANKS_COMPLETE_KEY, RANK_NUMBERS_KEY, parseRankNumbers, syncedRanks } from '@/lib/rankRules';
 import { applyRankStaffRules } from '@/lib/rankStaffApply';
 import { accountChanged, seatChanged, departureFor, lastSeenIsFresh, returnFields, rosterReadVerdict } from '@/lib/rosterSync';
 import { clanKindOf } from '@/lib/creatorSpaces';
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
   const auth = await pluginTokenPerson(request);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  let body: { clanName?: string; members?: IncomingMember[]; force?: boolean };
+  let body: { clanName?: string; members?: IncomingMember[]; /** Every rank the clan has set up, held or not (newer plugins). */ ranks?: unknown; force?: boolean };
   try {
     body = await request.json();
   } catch {
@@ -501,14 +501,13 @@ export async function POST(request: Request) {
 
   // ── 2.6) The clan's title → rank-number map ───────────────────────────────
   // One settings row per clan, written only when it changes: the members page sorts Rank by it, in
-  // the game's own order (custom titles included). Older plugins send no numbers and leave it be.
+  // the game's own order (custom titles included). Newer plugins send every rank the clan has set up,
+  // which replaces the map; older ones only add what members hold, and the oldest send no numbers.
   {
-    const numbers = rankNumbersFrom(members);
-    if (Object.keys(numbers).length > 0) {
-      const stored = parseRankNumbers(await getSetting(clan.id, RANK_NUMBERS_KEY));
-      const merged = { ...stored, ...numbers };
-      if (JSON.stringify(merged) !== JSON.stringify(stored)) await setSetting(clan.id, RANK_NUMBERS_KEY, JSON.stringify(merged));
-    }
+    const stored = parseRankNumbers(await getSetting(clan.id, RANK_NUMBERS_KEY));
+    const { numbers, complete } = syncedRanks(stored, members, body.ranks);
+    if (JSON.stringify(numbers) !== JSON.stringify(stored)) await setSetting(clan.id, RANK_NUMBERS_KEY, JSON.stringify(numbers));
+    if (complete && (await getSetting(clan.id, RANKS_COMPLETE_KEY)) !== 'true') await setSetting(clan.id, RANKS_COMPLETE_KEY, 'true');
   }
 
   // ── 3) Bulk insert new members ───────────────────────────────────────────

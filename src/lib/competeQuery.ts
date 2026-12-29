@@ -50,6 +50,9 @@ export function parseCompeteQuery(text: string): CompeteQuery {
   } else if (/ (longest|survive|survived|survival) /.test(t)) {
     compete = 'longest';
     chips.push('Longest survived');
+  } else if (/ cheapest (team|group) (gear )?/.test(t)) {
+    compete = 'teamgear';
+    chips.push('Cheapest team gear');
   } else if (/ cheapest /.test(t)) {
     compete = 'cheapest';
     chips.push('Cheapest gear');
@@ -134,7 +137,7 @@ export function parseCompeteQuery(text: string): CompeteQuery {
 const MEASURE_WORDS = [
   / speed on a budget /, / (?:on a )?budget /, / iron(?: style)? /,
   / (?:fastest|quickest|speed ?run|speedrun)(?: time| kill| clear)? /, / (?:fewest|least) food /, / (?:fewest|least) (?:supplies|supply) /,
-  / (?:longest|survive|survived|survival) /, / cheapest(?: gear)? /, / most /,
+  / (?:longest|survive|survived|survival) /, / cheapest(?: (?:team|group))?(?: gear)? /, / most /,
 ];
 const LIMIT_WORDS = [
   / no (?:healing|heals|brews?) /, / no (?:food|eating) /, / no (?:pots|potions|prayer pots) /, / no (?:raid )?supplies /,

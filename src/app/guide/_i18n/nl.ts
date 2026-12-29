@@ -188,6 +188,12 @@ const nl: PartialGuideDict = {
           'Waar leden vandaan komen, wat de filters op het Roster-tabblad betekenen, joinverzoeken en Needs review, de drie instellingen onder Who can join, en iemand verwijderen of verbannen.',
         minutes: '~6 min',
       },
+      ranksPoints: {
+        eyebrow: 'Voor eigenaars en admins',
+        title: 'Rangen & punten: rollen, rangopwaarderingen en clanpunten',
+        blurb: 'Geef Discord- en Anvil-rollen op basis van clanrangen in het spel, zeg wat elke rang nodig heeft en zie wie hem heeft verdiend, en beheer clanpunten en drop-verdelingen.',
+        minutes: '~5 min',
+      },
       staffRoles: {
         eyebrow: 'Voor eigenaars en admins',
         title: 'Stafrollen: wie mag wat',
@@ -3338,7 +3344,7 @@ const nl: PartialGuideDict = {
         'Klik op een naam om de details te openen. **How they got here** zegt hoe elke plek begon: **Clan sync**, **Added manually** of **Applied or self-reported**. **Last played** komt van de plugin, niet van de synchronisatie van de ledenlijst.',
       note: {
         tag: 'Rang en rol zijn twee verschillende dingen',
-        body: 'De twee keuzelijsten naast de chips filteren op rang in het spel en op sitegebruikerrol. De rang is wat het spel doorgeeft. De sitegebruikerrol wordt door een admin ingesteld onder **Staff & roles**, of door een regel onder **Ranks & points** → **Roles from in-game ranks**. Een regel kan iedereen met een bepaalde rang in het spel een sitegebruikerrol geven, automatisch of als suggestie die een admin goedkeurt. Automatische rollen worden ingetrokken als de rang daalt of de persoon vertrekt. Met de hand gegeven rollen worden nooit door een regel gewijzigd, en geen enkele regel maakt iemand owner.',
+        body: 'De twee keuzelijsten naast de chips filteren op rang in het spel en op sitegebruikerrol. De rang is wat het spel doorgeeft. De sitegebruikerrol wordt door een admin ingesteld onder **Staff & roles**, of door een regel onder **Ranks & points** → **Ranks**. Een regel kan iedereen met een bepaalde rang in het spel een sitegebruikerrol geven, automatisch of als suggestie die een admin goedkeurt. Automatische rollen worden ingetrokken als de rang daalt of de persoon vertrekt. Met de hand gegeven rollen worden nooit door een regel gewijzigd, en geen enkele regel maakt iemand owner.',
       },
     },
 
@@ -3459,6 +3465,155 @@ const nl: PartialGuideDict = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: 'Rangen & punten: rollen, rangopwaarderingen en clanpunten — Anvil',
+    metaDescription: 'Hoe je Discord- en Anvil-rollen geeft op basis van clanrangen in het spel, stelt wat elke rang nodig heeft, bekijkt wie klaar is voor een rangopwaardering en clanpunten gebruikt op Anvil.',
+    eyebrow: 'Anvil · voor eigenaars en admins',
+    title: 'Rangen & punten: rollen, rangopwaarderingen en clanpunten',
+    dek: 'De pagina is Admin → Manage members → **Ranks & points**. Er zijn twee tabs. **Ranks** is één lijst van je rangen in het spel: wat elke rang oplevert en hoe je hem verdient. **Points** is bedoeld om mensen te belonen die opdagen en helpen.',
+    facts: [
+      {
+        strong: 'Één lijst',
+        rest: 'elke rang, wat hij oplevert en hoe je hem verdient',
+      },
+      {
+        strong: 'Zelfde volgorde als in het spel',
+        rest: 'zodra de ledenlijst is gesynchroniseerd',
+      },
+      {
+        strong: 'Jij keurt goed',
+        rest: 'rangopwaarderingen wachten op staf, tenzij je anders kiest',
+      },
+    ],
+    footnote: 'Moderators zien alleen **Points**. Voor de rollen zelf, zie [Stafrollen: wie mag wat]({staffGuide}). Voor de ledenlijst, zie [Je mensen]({peopleGuide}).',
+    which: {
+      title: 'Wat wil je doen?',
+      intro: 'Begin met wat je wilt dat er gebeurt:',
+      rows: [
+        {
+          term: '“Onze Generals moeten in Discord de General-rol krijgen”',
+          body: 'open **Ranks**, klik op General en kies de **Role in Discord**.',
+        },
+        {
+          term: '“Laat ons weten wie de volgende rang heeft verdiend”',
+          body: 'open **Ranks**, klik op een rang en voeg toe wat hij nodig heeft. Anvil controleert iedereen eens per week.',
+        },
+        {
+          term: '“Beloon mensen die opdagen en helpen”',
+          body: 'zet clanpunten aan onder **Points**. Een rang kan dan een aantal punten vragen.',
+        },
+      ],
+    },
+    roles: {
+      title: 'Wat een rang oplevert',
+      intro: 'Klik in de lijst op een rang. De linkerkant is wat mensen krijgen als ze die rang in het spel hebben.',
+      steps: [
+        'Kies de **Role in Discord**, een **Role on Anvil** of beide.',
+        'Kies onder **Given to** of de rangen erboven het ook krijgen, of alleen deze rang.',
+        'Kies voor een rol op Anvil **Ask me first** om elke persoon goed te keuren, of **Give it automatically**.',
+        'Sla de rang op. De lijst toont nu wat hij oplevert.',
+        'Discord verandert bij de volgende synchronisatie van de ledenlijst. Druk op **Update them now** als je niet wilt wachten.',
+      ],
+      outro: 'Hogere rangen krijgen ook wat de rangen eronder krijgen, tenzij de lijst **this rank only** zegt. Als iemand wordt gedegradeerd, wordt de Discord-rol weer ingenomen, tenzij je bij die rang **Let them keep it** hebt gekozen.',
+      note: {
+        tag: 'Geen rollen in Discord?',
+        body: 'Discord-rollen worden alleen gegeven terwijl rolsynchronisatie aan staat. Zie [Rollen en bijnamen]({discordGuide}#roles).',
+      },
+    },
+    order: {
+      title: 'De volgorde van je rangen',
+      body: [
+        'De lijst staat in dezelfde volgorde als in het spel. Dat is belangrijk omdat hogere rangen krijgen wat lagere rangen krijgen. De volgorde komt binnen wanneer een admin de ledenlijst synchroniseert vanuit RuneLite met de Anvil-plugin.',
+        'De plugin stuurt elke rang die je in het spel hebt ingesteld, ook de rangen die niemand heeft. Ontbreekt een rang of staat hij op de verkeerde plek, werk dan de Anvil-plugin in RuneLite bij en synchroniseer de ledenlijst opnieuw. Tot die tijd open je de rang en gebruik je **Move up** en **Move down**.',
+        'Een rang in het spel hernoemd? Synchroniseer de ledenlijst en stel daarna de nieuwe naam in. De oude blijft alleen in de lijst staan als er iets op was ingesteld, zodat je kunt zien wat hij had.',
+      ],
+    },
+    rankups: {
+      title: 'Hoe je een rang verdient',
+      intro: 'Klik op een rang. De rechterkant is wat iemand nodig heeft om hem te krijgen.',
+      steps: [
+        'Druk op **+ Add something they need** en kies uit de lijst: totaal level, bossdoden, tijd in de clan, gespeelde events, clanpunten en meer. Vul het aantal in.',
+        'Onder de lijst zie je hoeveel mensen er vandaag aan voldoen.',
+        'Is er een keuze nodig, zoals willekeurig 2 van 3 dingen? Open **More settings** onder de eisen.',
+        'Kies onder **To stay an Officer** **They have to keep something up** als de rang weer verloren kan gaan. Anders blijft hij voor altijd behouden.',
+        'Sla de rang op. Een rang die niets nodig heeft, toont **Staff decide**, en er wordt niemand bij vermeld.',
+      ],
+      outro: 'Leden zien op de clanpagina wat hun volgende rang nodig heeft en wat ze tot nu toe hebben gedaan.',
+    },
+    review: {
+      title: 'Wie een nieuwe rang heeft verdiend',
+      intro: 'Eens per week controleert Anvil iedereen en zet het resultaat bovenaan **Ranks**. Bij elke persoon beslis je:',
+      rows: [
+        {
+          term: 'Voldoet aan alles',
+          body: 'druk op **Approve** of **Not yet**.',
+        },
+        {
+          term: 'Jij controleert',
+          body: 'Anvil ziet dit deel niet, dus bekijk het zelf voordat je goedkeurt.',
+        },
+        {
+          term: 'Houdt zijn rang niet meer vol',
+          body: 'die persoon heeft wat zijn rang nodig heeft voor zoveel controles gemist als jij hebt gekozen. Druk op **Drop them** of **Keep them**.',
+        },
+        {
+          term: 'Dicht bij de volgende rang',
+          body: 'nog niet, met wat er nog ontbreekt. Niets te doen.',
+        },
+      ],
+      outro: 'Een rang in het spel goedkeuren verandert hem niet in het spel: bevorder de persoon daar, dan verdwijnt hij na de volgende synchronisatie van de ledenlijst uit de lijst. De controledag, een Discordkanaal voor staf en **Look up one member** staan onder **More settings** onder de lijst.',
+    },
+    points: {
+      title: 'Clanpunten',
+      intro: 'Open **Points** en zet clanpunten aan. Punten komen dan van:',
+      rows: [
+        {
+          term: 'Spelen',
+          body: 'clan-events, een winnend team, bingotegels, actieve weken en een top 10 in Skill of Boss of the Week. Druk op **Change** om je eigen getallen in te stellen. 0 zet er één uit.',
+        },
+        {
+          term: 'Leden',
+          body: '`/thanks` in Discord geeft iemand punten voor hulp. Elk lid heeft er een paar per week.',
+        },
+        {
+          term: 'Staf',
+          body: '**Give points**, altijd met een reden. Het lid ziet de reden.',
+        },
+        {
+          term: 'Verdelingen',
+          body: 'leveren zelf geen punten op, maar een rang kan ze wel vragen. De persoon die de drop kreeg zegt wie hem heeft gedeeld, en die telt zodra die mensen bevestigen.',
+        },
+      ],
+      outro: 'Rangen tellen de punten van de laatste 90 dagen, tenzij je dat wijzigt, zodat ze laten zien wie nu actief is. Het totaal over alle tijd wordt nog steeds getoond.',
+    },
+    faq: {
+      title: 'Veelgestelde vragen',
+      intro: 'Wat clans het vaakst vragen:',
+      rows: [
+        {
+          term: 'Kan Anvil rangen in het spel veranderen?',
+          body: 'Nee. Alleen iemand met rechten in je clan in het spel kan dat.',
+        },
+        {
+          term: 'De verkeerde mensen krijgen een rol',
+          body: 'open de rang die hem geeft en kijk naar **Given to**. Vergelijk daarna de volgorde van de lijst met het spel. Als die afwijkt, laat een admin de ledenlijst synchroniseren vanuit RuneLite.',
+        },
+        {
+          term: 'Iemand heeft meerdere personages',
+          body: 'rollen gaan op de hoogste rang die een van hen in jouw clan heeft.',
+        },
+        {
+          term: 'Kan een rang iemand eigenaar maken?',
+          body: 'Nee. Alleen de eigenaar kan een rang instellen die Admin automatisch geeft, en niets geeft Owner.',
+        },
+        {
+          term: 'Kunnen we rangen hebben die niet in het spel zitten?',
+          body: 'Ja. Druk onder **More settings** op **Add Discord ranks**. Die krijgen een eigen lijst, en Anvil geeft de Discord-rol wanneer je iemand goedkeurt.',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: 'Stafrollen: wie mag wat — Anvil',
     metaDescription:
@@ -3514,7 +3669,7 @@ const nl: PartialGuideDict = {
         'Moet hij ook borden bouwen, vink dan **Can build bingo boards** aan.',
       ],
       outro:
-        'Nog niet ingelogd? Zoek hun personage op het tabblad **Roster**, open het menu en kies **Set role**. Dat slaat de rol op het personage op. Ze krijgen hem bij de eerste keer inloggen en koppelen, of, als ze op Joining wachten, zodra een moderator ze goedkeurt. Je kunt ook in-game rangen sitegebruikerrollen laten uitdelen. Onder **Ranks & points** → **Roles from in-game ranks** kan een regel zoals “als de rang Captain of hoger is” een **Role on Anvil** instellen, ofwel **Give it automatically** ofwel **Ask me first**. Automatische rollen worden ingetrokken als de rang daalt of de persoon vertrekt, met de hand gegeven rollen worden nooit gewijzigd, en geen enkele regel maakt iemand owner.',
+        'Nog niet ingelogd? Zoek hun personage op het tabblad **Roster**, open het menu en kies **Set role**. Dat slaat de rol op het personage op. Ze krijgen hem bij de eerste keer inloggen en koppelen, of, als ze op Joining wachten, zodra een moderator ze goedkeurt. Je kunt ook in-game rangen sitegebruikerrollen laten uitdelen. Onder **Ranks & points** → **Ranks** kan een regel zoals “als de rang Captain of hoger is” een **Role on Anvil** instellen, ofwel **Give it automatically** ofwel **Ask me first**. Automatische rollen worden ingetrokken als de rang daalt of de persoon vertrekt, met de hand gegeven rollen worden nooit gewijzigd, en geen enkele regel maakt iemand owner.',
       note: {
         tag: 'Het weer afnemen',
         body: 'Zet de rol terug op **Member**. Iemands rol wijzigen haalt ook alle bordtaken weg die hij op de borden van deze clan had (zie stap 5), dus voeg die daarna opnieuw toe als hij ze moet houden.',

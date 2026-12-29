@@ -34,6 +34,7 @@ const CARD_KEY = {
   'streaming-for-clans': 'streamingClans',
   people: 'people',
   'staff-roles': 'staffRoles',
+  'ranks-points': 'ranksPoints',
   supporter: 'supporter',
   'side-panel': 'sidePanel',
   'clan-boosts': 'clanBoosts',

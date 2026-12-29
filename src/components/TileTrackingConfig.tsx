@@ -72,9 +72,10 @@ import { conditionsSentence, isRunId, parseConditions, runPickWords } from '@/li
 import { QuickStart } from '@/components/tile-creator/CompeteFields';
 import { factorsFor } from '@/lib/competeScore';
 import StreakField from '@/components/tile-creator/StreakField';
-import { parsePlaces } from '@/lib/competeRules';
+import { fitGearContest, parsePlaces, type CompeteMeasure } from '@/lib/competeRules';
+import { usesGearValue } from '@/lib/gearPrices';
 import { parsePlacePrize, prizeSlots, settledPlaces } from '@/lib/challengePrizes';
-import { competeReadsAs, contentFor } from '@/lib/competeEditor';
+import { activityRaid, competeReadsAs, contentFor } from '@/lib/competeEditor';
 import { gearRulesSentence, normalizeGearRules } from '@/lib/gearRules';
 import { hasInvocationRule, invocationRuleError } from '@/lib/toaInvocations';
 import InvocationFields from '@/components/tile-creator/InvocationFields';
@@ -4260,6 +4261,14 @@ function TileTrackingEditor({
     const advancedN =
       [optional, lottery, mission && !openedAsMission, autoTrackDisabled].filter(Boolean).length +
       (fightKind ? fightAdvancedCount(compete, gearRules) : 0);
+    // A gear contest says who its raid is for (lib/competeRules fitGearContest): solo, or a group.
+    const pickMeasure = (m: CompeteMeasure | null) =>
+      setF((prev) => ({
+        ...prev,
+        compete: m,
+        ...(fightKind === 'raid' ? { conditions: fitGearContest(m, prev.conditions) } : {}),
+        ...(m === 'cheapest' && fightKind === 'timed' && activityRaid(prev.timedActivity).raid ? { timedPartySize: '1' } : {}),
+      }));
     const pickType = (t: TileTypeId) => {
       if (t === typeId) return;
       const k = firstKindOf(t);
@@ -4344,7 +4353,7 @@ function TileTrackingEditor({
                     kind={kind}
                     conditions={conditions}
                     // Raids and runs share the tile: it reads as a run tile while every pick is a run.
-                    onConditions={(c) => setF((prev) => ({ ...prev, conditions: c, kind: isRunConditions(c) ? 'run' : 'raid' }))}
+                    onConditions={(c) => setF((prev) => ({ ...prev, conditions: fitGearContest(prev.compete, c), kind: isRunConditions(c) ? 'run' : 'raid' }))}
                     gear={gearRules}
                     onGear={setGearRules}
                     toaInvos={toaInvos}
@@ -4377,14 +4386,14 @@ function TileTrackingEditor({
                     run={kind === 'run'}
                     compete={compete}
                     onCompete={(m) => {
-                      setCompete(m);
+                      pickMeasure(m);
                       if (m) setFirstOnly(false);
                     }}
                     onScoring={setScoring}
                     onGear={setGearRules}
-                    onRaidPick={fightKind === 'raid' ? (p) => setF((prev) => ({ ...prev, conditions: { ...prev.conditions, raids: [p] }, kind: isRunId(p.raid) ? 'run' : 'raid' })) : undefined}
+                    onRaidPick={fightKind === 'raid' ? (p) => setF((prev) => ({ ...prev, conditions: fitGearContest(prev.compete, { ...prev.conditions, raids: [p] }), kind: isRunId(p.raid) ? 'run' : 'raid' })) : undefined}
                     onRaidQuery={fightKind === 'raid' ? (q) => setF((prev) => {
-                      const c = { ...prev.conditions, ...q, v: 1 as const };
+                      const c = fitGearContest(prev.compete, { ...prev.conditions, ...q, v: 1 as const });
                       return { ...prev, conditions: c, kind: isRunConditions(c) ? 'run' : 'raid' };
                     }) : undefined}
                     factors={factorsFor(fightContent)}
@@ -4394,7 +4403,8 @@ function TileTrackingEditor({
                 <WinRow
                   kind={competeKind}
                   compete={compete}
-                  onCompete={setCompete}
+                  onCompete={pickMeasure}
+                  gearPrices={usesGearValue({ compete, scoring, gear: gearRules })}
                   firstOnly={firstOnly}
                   onFirstOnly={setFirstOnly}
                   scoring={scoring}

@@ -6,10 +6,10 @@
  * board), its points (a points board) or its place (a challenge). Pure, so the board, the plugin
  * panel, the settle step and the tests all rank the same way.
  */
-import { clockWords, parseConditions } from '@/lib/tileConditions';
+import { clockWords, isRunId, parseConditions, type PartyBar, type TileConditions } from '@/lib/tileConditions';
 import { type ScoreRule, scoreWords } from '@/lib/competeScore';
 
-export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest', 'score', 'supplies', 'food', 'longest'] as const;
+export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest', 'teamgear', 'score', 'supplies', 'food', 'longest'] as const;
 export type CompeteMeasure = (typeof COMPETE_MEASURES)[number];
 
 export function isCompeteMeasure(v: unknown): v is CompeteMeasure {
@@ -24,6 +24,8 @@ const KINDS: Record<CompeteMeasure, string[]> = {
   most: ['kill', 'timed', 'raid', 'drop', 'gain', 'stat', 'valuetotal'],
   fastest: ['timed', 'raid'],
   cheapest: ['timed', 'raid', 'kill'],
+  // Everyone's gear in one raid added up: only a raid's clear says who was in it.
+  teamgear: ['raid'],
   score: ['timed', 'raid'],
   supplies: ['kill', 'timed', 'raid'],
   food: ['kill', 'timed', 'raid'],
@@ -40,6 +42,7 @@ export const COMPETE_LABEL: Record<CompeteMeasure, string> = {
   most: 'Most',
   fastest: 'Fastest',
   cheapest: 'Cheapest gear',
+  teamgear: 'Cheapest team gear',
   score: 'Best score',
   supplies: 'Fewest supplies',
   food: 'Least food',
@@ -50,10 +53,54 @@ export const COMPETE_LABEL: Record<CompeteMeasure, string> = {
 export function competeError(tileType: string | null | undefined, measure: CompeteMeasure): string | null {
   if (KINDS[measure].includes(tileType ?? '')) return null;
   if (measure === 'fastest' || measure === 'score') return 'This needs a timed or raid tile: those have a clear time.';
+  if (measure === 'teamgear') return 'This needs a raid tile: everyone’s gear in the raid is added up.';
   if (measure === 'longest') return 'This needs a kill tile on a boss: the fight is timed from your first hit.';
   if (tileType === 'drop' || tileType === 'gain' || tileType === 'stat' || tileType === 'valuetotal') return 'Items, loot value, XP and hiscores kill counts can only be won by Most.';
   if (tileType === 'value') return 'Loot value can be a contest when it adds up hauls (a total), not one haul.';
   return 'A competitive tile has to be a kill, timed, raid, item, loot value (total), XP or kill count tile.';
+}
+
+/**
+ * Why a gear contest can't run on these raids, or null. "Cheapest gear" ranks each player's own gear,
+ * so in a group a carried player in nothing would win: on raids it is for solo clears. "Cheapest team
+ * gear" is the group's, and needs each member's own report, so one raid can't be folded into one credit.
+ * `timed` is a timed tile's raid party (its activity is a raid): null = any size.
+ */
+export function competePartyError(measure: string | null | undefined, conditions: TileConditions | null | undefined, timed?: { raid: boolean; party: number | null }): string | null {
+  const raids = (conditions?.raids ?? []).filter((p) => !isRunId(p.raid));
+  const solo = (p: { party?: PartyBar | null }) => p.party?.n === 1 && p.party.op !== 'gte';
+  if (measure === 'cheapest') {
+    if (raids.some((p) => !solo(p)) || (timed?.raid && timed.party !== 1)) return 'Cheapest gear on a raid is for solo clears: set the party to exactly 1, or pick Cheapest team gear for a group.';
+  }
+  if (measure === 'teamgear') {
+    if (!raids.length || raids.some(solo) || raids.length !== (conditions?.raids ?? []).length) return 'Cheapest team gear is for group raids: pick Cheapest gear for a solo one.';
+    if (conditions?.shared === 'together') return 'Cheapest team gear needs every member’s own report: let each teammate count the raid.';
+  }
+  return null;
+}
+
+/** "Cheapest trio CoX" asks for the team's gear: a gear contest on a raid with a group party is that one. */
+export function gearContestFor(measure: CompeteMeasure | null, c: TileConditions | null | undefined): CompeteMeasure | null {
+  const group = (c?.raids ?? []).some((p) => !isRunId(p.raid) && p.party != null && p.party.n > 1);
+  return measure === 'cheapest' && group ? 'teamgear' : measure;
+}
+
+/**
+ * A raid tile's raids fitted to its gear contest, for the editor: Cheapest gear sets each raid to solo,
+ * Cheapest team gear to a group (a size already chosen stays) counted by every teammate.
+ */
+export function fitGearContest(measure: string | null | undefined, c: TileConditions): TileConditions {
+  if (measure !== 'cheapest' && measure !== 'teamgear') return c;
+  const team = measure === 'teamgear';
+  const raids = c.raids?.map((p) => {
+    if (isRunId(p.raid)) return p;
+    const isSolo = p.party?.n === 1 && p.party.op !== 'gte';
+    if (team) return p.party && !isSolo && p.party.n > 1 ? p : { ...p, party: { op: 'gte' as const, n: 2 } };
+    return isSolo ? p : { ...p, party: { op: 'eq' as const, n: 1 } };
+  });
+  const out = { ...c, ...(raids ? { raids } : {}) };
+  if (team && out.shared === 'together') delete out.shared;
+  return out;
 }
 
 /** Lower is better for time and gear; higher for counts and for how long a fight was survived. */
@@ -66,6 +113,7 @@ export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number)
   if (m === 'score') return scoreWords(rule ?? {}, value);
   if (m === 'fastest' || m === 'longest') return clockWords(value);
   if (m === 'cheapest') return `${fmtGp(value)} gear`;
+  if (m === 'teamgear') return `${fmtGp(value)} team gear`;
   if (m === 'supplies') return `${value.toLocaleString('en-US')} ${value === 1 ? 'supply' : 'supplies'}`;
   if (m === 'food') return `${value.toLocaleString('en-US')} food`;
   if (unit?.one === 'gp') return `${fmtGp(value)} gp`.replace(/ gp gp$/, ' gp');
@@ -76,7 +124,7 @@ export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number)
 export interface CompeteRun {
   teamId: number;
   playerId: number | null;
-  /** 'most': the amount; 'fastest' / 'longest': seconds; 'cheapest': gp. Null = not a result for this measure. */
+  /** 'most': the amount; 'fastest' / 'longest': seconds; 'cheapest' and 'teamgear': gp. Null = not a result for this measure. */
   value: number | null;
   /** When it was credited, ms. */
   at: number;
@@ -153,6 +201,8 @@ export function supplyValue(m: 'supplies' | 'food', facts: { heal?: number | nul
 /** The value a submission row carries for this measure (a supply measure reads the run's facts). */
 export function runValue(m: CompeteMeasure, row: { amount: number; durationSeconds: number | null; gearValue: number | null; facts?: { heal?: number | null; pots?: number | null; food?: number | null } | null }): number | null {
   if (m === 'most') return row.amount;
+  // The team's total comes from every member's report together (lib/competeRuns), never one row.
+  if (m === 'teamgear') return null;
   if (isSupplyMeasure(m)) return supplyValue(m, row.facts);
   if (m === 'fastest' || m === 'longest') return row.durationSeconds && row.durationSeconds > 0 ? row.durationSeconds : null;
   return row.gearValue != null && row.gearValue >= 0 ? row.gearValue : null;

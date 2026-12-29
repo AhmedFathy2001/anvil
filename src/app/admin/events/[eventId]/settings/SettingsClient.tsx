@@ -10,6 +10,7 @@ import DateTimePicker from '@/components/DateTimePicker';
 import NumberInput from '@/components/NumberInput';
 import RevealRulesPanel from '../RevealRulesPanel';
 import ExtraScoringPanel from '../ExtraScoringPanel';
+import GearPricesSetting from '@/components/GearPricesSetting';
 import TierBonusPanel from '../TierBonusPanel';
 import { parseEventRules } from '@/lib/eventRules';
 import type { TierBand } from '@/lib/tileFilter';
@@ -33,6 +34,8 @@ interface Props {
   section: 'event' | 'board' | 'more';
   /** The host clan's tier bands: the Board tab's tier bonuses (points boards) are set per band. */
   tierBands?: TierBand[];
+  /** The gear prices in force, in one line; absent hides the setting. */
+  gearPrices?: string;
 }
 
 /**
@@ -42,7 +45,7 @@ interface Props {
  * the event's home, next to the state they change. What lives here is the stuff you set up front
  * and revisit rarely: shape, schedule, when tiles open, who can edit, and the dangerous corner.
  */
-export default function SettingsClient({ event, tiles, section, tierBands }: Props) {
+export default function SettingsClient({ event, tiles, section, tierBands, gearPrices }: Props) {
   const router = useRouter();
   const [currentEvent, setCurrentEvent] = useState(event);
   // A panel's save refreshes the page: take what the server now has, or the panels go on comparing
@@ -670,6 +673,13 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
       <OneLineSetting id="worlds" title="Game-mode worlds" value={worldsLine(currentEvent)}>
         <GameModeWorldsPanel event={currentEvent} />
       </OneLineSetting>
+      {gearPrices != null && (
+        <OneLineSetting id="gear-prices" title="Gear prices" value={gearPrices}>
+          <SettingsCard title="Gear prices" description="What earned items count for on this event’s gear budget tiles. Tiles already open keep the prices they opened on.">
+            <GearPricesSetting eventId={currentEvent.id} />
+          </SettingsCard>
+        </OneLineSetting>
+      )}
 
       {/* A game mode's own rules have their own section of Settings now (sections.tsx ModeSection). */}
 

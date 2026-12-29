@@ -189,9 +189,10 @@ export function payloadToCsvRow(payload: Record<string, unknown>): TileCsvRow {
   // A combo keeps its rule and its parts, each stored as a row of its own (the importer reads them back).
   if (row.tileType === 'combo') {
     row.comboRule = parseComboRule(payload.comboRule);
+    const pieces = row.comboRule.pieces === true;
     row.parts = (Array.isArray(payload.parts) ? (payload.parts as Record<string, unknown>[]) : []).map((part) => {
       const out = payloadToCsvRow(part);
-      delete out.points;
+      if (!pieces) delete out.points;
       if (typeof part.comboWeight === 'number') out.comboWeight = part.comboWeight;
       return out;
     });

@@ -68,11 +68,27 @@ export function titleOf({ task, n }: Pick<DealtTile, 'task' | 'n'>): string {
   return task.label;
 }
 
+/** Past `pay` hours a drop's points climb slowly, so a Scythe is still worth more than the hilt beside it. */
+export const paidHours = (hours: number, pay: number) => (hours <= pay ? hours : pay * (1 + 0.25 * Math.log2(hours / pay)));
+/** What a drop is paid for in full where nothing says how long the event is. */
+const DROP_PAY = 20;
+/** A finished set's bonus, as a share of its pieces. */
+const SET_BONUS = 0.25;
+
+/** A set's points: each piece at its own, and the bonus for all of them. Null for anything else. */
+export function setPoints(t: PoolTask, pay = DROP_PAY): { pieces: number[]; bonus: number; total: number } | null {
+  if (!t.pieces) return null;
+  const pieces = t.pieces.map((p) => levelPoints(paidHours(p.hours, pay), p.level, true, p.skill));
+  const sum = pieces.reduce((a, x) => a + x, 0);
+  const bonus = Math.max(5, Math.round((sum * SET_BONUS) / 5) * 5);
+  return { pieces, bonus, total: sum + bonus };
+}
+
 /** A clan's own task keeps the points the clan gave it. */
-export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || levelPoints(t.task.hours * t.n, t.task.level);
+export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || setPoints(t.task)?.total || levelPoints(t.task.hours * t.n, t.task.level, true, t.task.skill);
 
 /** The row the tile importer stores. `points` only on a board that scores them. */
-export function rowOf(t: DealtTile, points: number | null): TileCsvRow {
+export function rowOf(t: DealtTile, points: number | null, pay?: number): TileCsvRow {
   const { row, kind, amountIn = 'stat' } = t.task;
   const goal: TileCsvRow = {};
   if (kind === 'xp') goal.statGoal = t.n * 1000;
@@ -84,6 +100,9 @@ export function rowOf(t: DealtTile, points: number | null): TileCsvRow {
     // A time Anvil can't work out travels with the tile, so the balance check agrees with the generator.
     if (row.effortConfig?.expectedHours) goal.effortConfig = { ...row.effortConfig, expectedHours: Math.max(0.1, Math.round((t.task.ordinary ?? t.task.hours) * t.n * 10) / 10) };
   }
+  // A set's own points are its bonus; the pieces carry theirs.
+  const set = points != null ? setPoints(t.task, pay) : null;
+  if (set) return { ...row, label: titleOf(t), points: set.bonus, parts: row.parts?.map((p, i) => ({ ...p, points: set.pieces[i] })) };
   return { ...row, ...goal, label: titleOf(t), ...(points != null ? { points } : {}) };
 }
 

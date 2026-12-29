@@ -44,7 +44,7 @@ const GROUPS: { key: 'player' | 'clan' | 'space'; title: string; note: string; i
     items: [
       { title: 'Events in every format', line: 'Built from a template in minutes, counted by the plugin.', icon: 'Castle_wars_ticket.png', href: '/guide/formats' },
       { title: 'Weekly competitions', line: 'Skill and Boss of the Week that run themselves.', icon: "Champion's_cape.png", href: '/guide/team-competitions' },
-      { title: 'Ranks from the game', line: 'In-game ranks set site roles, and rank-ups say what they need.', icon: 'Clan_icon_-_General.png', href: '/guide/staff-roles' },
+      { title: 'Ranks from the game', line: 'In-game ranks set site roles, and rank-ups say what they need.', icon: 'Clan_icon_-_General.png', href: '/guide/ranks-points' },
       { title: 'Points, trials and gear checks', line: 'Reward the regulars, try out new members, check a setup before a raid.', icon: 'Combat_Achievements_icon.png', href: '/guide/moderator' },
       { title: 'Coffer', line: 'Donations, entry fees and prizes in one ledger.', icon: 'Coins_10000.png', href: '/guide/coffer' },
       { title: 'Recruiting', line: 'Say who you take and ask your own questions when people ask to join.', icon: 'Clan_icon_-_Recruit.png', href: '/guide/clan-hall' },

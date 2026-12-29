@@ -185,6 +185,12 @@ const zhHans: PartialGuideDict = {
           '成员从哪里来、Roster 标签页里各个筛选的含义、加入申请与 Needs review、Who can join 的三个设置，以及移除或封禁某人。',
         minutes: '约 6 分钟',
       },
+      ranksPoints: {
+        eyebrow: '面向所有者和 admin',
+        title: '等级与积分：角色、晋升和氏族积分',
+        blurb: '根据游戏内等级发放 Discord 和 Anvil 角色，说明每个等级需要什么并查看谁已达标，还可以管理氏族积分和掉落分配。',
+        minutes: '约 5 分钟',
+      },
       staffRoles: {
         eyebrow: '面向所有者和 admin',
         title: '管理团队角色：谁能做什么',
@@ -3324,7 +3330,7 @@ const zhHans: PartialGuideDict = {
         '点击名字可打开详情。**How they got here** 说明每个席位是怎么来的：**Clan sync**、**Added manually** 或 **Applied or self-reported**。**Last played** 来自插件，而不是名单同步。',
       note: {
         tag: '等级和角色是两回事',
-        body: '芯片旁边的两个下拉框分别按游戏内段位和网站角色筛选。段位是游戏报告的内容。网站角色由管理员在 **Staff & roles** 下设置，或由 **Ranks & points** → **Roles from in-game ranks** 下的规则设置。规则可以把网站角色赋予所有达到某个游戏内段位的人，可以自动赋予，也可以作为管理员批准的建议。自动赋予的角色会在段位下降或人员离开时被收回。手动赋予的角色不会被规则改变，也没有任何规则能让人成为所有者。',
+        body: '芯片旁边的两个下拉框分别按游戏内段位和网站角色筛选。段位是游戏报告的内容。网站角色由管理员在 **Staff & roles** 下设置，或由 **Ranks & points** → **Ranks** 下的规则设置。规则可以把网站角色赋予所有达到某个游戏内段位的人，可以自动赋予，也可以作为管理员批准的建议。自动赋予的角色会在段位下降或人员离开时被收回。手动赋予的角色不会被规则改变，也没有任何规则能让人成为所有者。',
       },
     },
 
@@ -3445,6 +3451,155 @@ const zhHans: PartialGuideDict = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: '等级与积分：角色、晋升和氏族积分 — Anvil',
+    metaDescription: '如何根据游戏内氏族等级发放 Discord 和 Anvil 角色，设定每个等级的要求，查看谁已可以晋升，以及在 Anvil 上使用氏族积分。',
+    eyebrow: 'Anvil · 面向所有者和 admin',
+    title: '等级与积分：角色、晋升和氏族积分',
+    dek: '页面位于 Admin → Manage members → **Ranks & points**。它有两个标签页。**Ranks** 是游戏内等级的一个列表：每个等级能获得什么，以及如何获得。**Points** 用于奖励到场并帮忙的人。',
+    facts: [
+      {
+        strong: '一个列表',
+        rest: '每个等级、能获得什么以及如何获得',
+      },
+      {
+        strong: '与游戏中顺序相同',
+        rest: '名单同步之后',
+      },
+      {
+        strong: '由你批准',
+        rest: '除非你另行设置，晋升都要等待管理团队确认',
+      },
+    ],
+    footnote: '协管员只能看到 **Points** 部分。关于角色本身，请见[管理团队角色：谁能做什么]({staffGuide})。关于名单，请见[你的成员]({peopleGuide})。',
+    which: {
+      title: '你想做什么？',
+      intro: '从你希望发生的事情开始：',
+      rows: [
+        {
+          term: '“我们的 Generals 应该在 Discord 中获得 General 角色”',
+          body: '打开 **Ranks**，点击 General，然后选择 **Role in Discord**。',
+        },
+        {
+          term: '“告诉我们谁已经达到下一个等级”',
+          body: '打开 **Ranks**，点击某个等级并添加它需要的条件。Anvil 每周检查一次所有人。',
+        },
+        {
+          term: '“奖励积极参与和帮忙的人”',
+          body: '在 **Points** 下开启氏族积分。之后，一个等级就可以要求一定数量的积分。',
+        },
+      ],
+    },
+    roles: {
+      title: '一个等级能获得什么',
+      intro: '在列表中点击一个等级。左侧是拥有该等级的人在游戏内能获得的内容。',
+      steps: [
+        '选择 **Role in Discord**、**Role on Anvil**，或两者都选。',
+        '在 **Given to** 下，选择它上面的等级是否也获得，还是只有这个等级获得。',
+        '对于 Anvil 上的角色，选择 **Ask me first** 逐个批准，或选择 **Give it automatically**。',
+        '保存该等级。列表中现在会显示它能获得的内容。',
+        'Discord 会在下一次名单同步时更新。如果你不想等，请按 **Update them now**。',
+      ],
+      outro: '较高的等级也会获得较低等级能获得的内容，除非列表上写着 **this rank only**。有人被降级时，Discord 角色会被收回，除非你在该等级上选择了 **Let them keep it**。',
+      note: {
+        tag: '没有 Discord 角色？',
+        body: '只有在角色同步开启时才会发放 Discord 角色。请见[角色和昵称]({discordGuide}#roles)。',
+      },
+    },
+    order: {
+      title: '你的等级顺序',
+      body: [
+        '列表的顺序与游戏中相同。这很重要，因为较高的等级会获得较低等级能获得的内容。当管理员用 Anvil 插件从 RuneLite 同步名单时，顺序就会传过来。',
+        '插件会发送你在游戏中设置的每个等级，包括没有人拥有的等级。如果某个等级缺失或位置不对，请在 RuneLite 中更新 Anvil 插件，然后重新同步名单。在此之前，打开该等级并使用 **Move up** 和 **Move down**。',
+        '在游戏中改了等级名称？同步名单，然后设置新名称。旧名称只有在设置过内容时才会保留在列表中，这样你能看到它原来有什么。',
+      ],
+    },
+    rankups: {
+      title: '如何获得一个等级',
+      intro: '点击一个等级。右侧是某人获得该等级需要的条件。',
+      steps: [
+        '按 **+ Add something they need**，从列表中选择：总等级、首领击杀、在氏族中的时间、参加的活动、氏族积分等。填入数字。',
+        '列表下方会显示今天有多少人符合条件。',
+        '需要做选择，比如任意 2 项中的 3 项？请打开条件下方的 **More settings**。',
+        '在 **To stay an Officer** 下，如果该等级可以再次失去，请选择 **They have to keep something up**。否则它将永久保留。',
+        '保存该等级。不需要任何条件的等级会显示 **Staff decide**，并且列表中不会有人。',
+      ],
+      outro: '成员可以在氏族主页上看到下一个等级需要什么，以及他们目前已完成的内容。',
+    },
+    review: {
+      title: '谁已经获得了新等级',
+      intro: 'Anvil 每周检查一次所有人，并把结果放在 **Ranks** 的顶部。对每个人，你需要决定：',
+      rows: [
+        {
+          term: '符合所有条件',
+          body: '按 **Approve** 或 **Not yet**。',
+        },
+        {
+          term: '你来检查',
+          body: 'Anvil 无法查看这部分，所以在批准前请自己看一下。',
+        },
+        {
+          term: '不再保持该等级',
+          body: '他们在你所选的检查次数内都没有满足该等级的要求。请按 **Drop them** 或 **Keep them**。',
+        },
+        {
+          term: '接近下一个等级',
+          body: '还没达到，并显示仍缺少的内容。无需操作。',
+        },
+      ],
+      outro: '批准不会改变游戏中的等级：请在游戏中为该成员晋升，下一次名单同步后，他会从列表中消失。检查的日期、给管理团队用的 Discord 频道，以及 **Look up one member**，都位于列表下方的 **More settings** 中。',
+    },
+    points: {
+      title: '氏族积分',
+      intro: '打开 **Points** 并开启氏族积分。积分来自：',
+      rows: [
+        {
+          term: '参与',
+          body: '氏族活动、获胜的队伍、bingo 格子、活跃周，以及 Skill 或 Boss of the Week 的前 10 名。按 **Change** 设置你自己的数字，填 0 即关闭。',
+        },
+        {
+          term: '成员',
+          body: '在 Discord 中使用 `/thanks` 可以因帮助他人而给对方积分。每位成员每周有少量额度。',
+        },
+        {
+          term: '管理团队',
+          body: '**Give points**，并且总要附上理由。成员能看到这个理由。',
+        },
+        {
+          term: '分配',
+          body: '本身不获得积分，但等级可以要求积分。获得掉落的人会说明和谁分享，待这些人确认后计入积分。',
+        },
+      ],
+      outro: '除非你更改设置，等级统计的是最近 90 天的积分，以显示谁现在活跃。总积分仍会显示。',
+    },
+    faq: {
+      title: '常见问题',
+      intro: '氏族最常问的问题：',
+      rows: [
+        {
+          term: 'Anvil 能在游戏中更改等级吗？',
+          body: '不能。只有在游戏氏族中拥有权限的人才可以。',
+        },
+        {
+          term: '错误的人获得了角色',
+          body: '打开给予该角色的等级，查看 **Given to**。然后将列表的顺序与游戏进行比较。如果不同，请让管理员从 RuneLite 同步名单。',
+        },
+        {
+          term: '某人有多个角色',
+          body: '角色依据他们在你的氏族中任一角色所拥有的最高等级发放。',
+        },
+        {
+          term: '等级能让某人成为所有者吗？',
+          body: '不能。只有所有者可以让等级自动给予 Admin，而且没有任何东西能给予 Owner。',
+        },
+        {
+          term: '我们能有不在游戏中的等级吗？',
+          body: '可以。在 **More settings** 下，按 **Add Discord ranks**。它们会有自己的列表，并且你批准某人时，Anvil 会给予 Discord 角色。',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: '管理团队角色：谁能做什么 — Anvil',
     metaDescription:
@@ -3500,7 +3655,7 @@ const zhHans: PartialGuideDict = {
         '如果他也该搭建棋盘，勾选 **Can build bingo boards**。',
       ],
       outro:
-        '还没有登录？在 **Roster** 标签页找到他的角色，打开其菜单并选择 **Set role**。这会把角色保存到该角色上。他第一次登录并绑定时获得它；或者如果他在 Joining 中等待，则在版主批准后获得。你也可以让游戏内段位发放网站角色。在 **Ranks & points** → **Roles from in-game ranks** 下，像“段位为 Captain 或更高时”这样的规则可以设置 **Role on Anvil**，选择 **Give it automatically** 或 **Ask me first**。段位下降或人员离开时，自动角色会被收回；手动赋予的角色永远不会被改动，也没有任何规则能让人成为所有者。',
+        '还没有登录？在 **Roster** 标签页找到他的角色，打开其菜单并选择 **Set role**。这会把角色保存到该角色上。他第一次登录并绑定时获得它；或者如果他在 Joining 中等待，则在版主批准后获得。你也可以让游戏内段位发放网站角色。在 **Ranks & points** → **Ranks** 下，像“段位为 Captain 或更高时”这样的规则可以设置 **Role on Anvil**，选择 **Give it automatically** 或 **Ask me first**。段位下降或人员离开时，自动角色会被收回；手动赋予的角色永远不会被改动，也没有任何规则能让人成为所有者。',
       note: {
         tag: '收回角色',
         body: '把角色改回 **Member**。更改某人的角色，也会移除他在本氏族棋盘上的所有棋盘职务（见步骤 5），所以如果他还该保留，之后再重新添加。',

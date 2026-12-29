@@ -48,21 +48,22 @@ async function load(eId: number) {
   const team = new Map(teamRows.map((t) => [t.id, t.name]));
   const rsn = new Map(people.map((p) => [p.id, p.name]));
   // The run behind each standing: its first row's encounter is the kit it was set in.
-  const rowOf = (ref: unknown) => (ref as RunRef | undefined)?.rows?.[0];
-  const rowIds = [...new Set(board.flatMap((t) => t.standings.map((s) => rowOf(s.ref)).filter((id): id is number => id != null)))];
+  // A team gear run is every member's report: each one's kit is shown.
+  const rowsOf = (ref: unknown) => (ref as RunRef | undefined)?.rows ?? [];
+  const rowIds = [...new Set(board.flatMap((t) => t.standings.flatMap((s) => (t.measure === 'teamgear' ? rowsOf(s.ref) : rowsOf(s.ref).slice(0, 1)))))];
   const [encRows, check, names] = rowIds.length
     ? await Promise.all([
-        db.select({ id: submissions.id, encounter: submissions.encounter }).from(submissions).where(inArray(submissions.id, rowIds)),
+        db.select({ id: submissions.id, encounter: submissions.encounter, playerId: submissions.playerId, creditPlayerId: submissions.creditPlayerId }).from(submissions).where(inArray(submissions.id, rowIds)),
         loadGearCheck().catch(() => undefined),
         itemNames().catch(() => new Map<number, string>()),
       ])
     : [[], undefined, new Map<number, string>()];
+  const whoOf = new Map(encRows.map((r) => [r.id, r.creditPlayerId ?? r.playerId]));
   const encOf = new Map(encRows.map((r) => [r.id, r.encounter]));
   // Each tile's kits at the prices of its opening, as its runs were judged (lib/frozenPrices).
   const tileCheck = check && rowIds.length ? await gearCheckForTiles(check, board.map((t) => t.tileId)).catch(() => check) : check;
   const unpriced = { price: () => undefined, name: (id: number) => names.get(id) };
-  const kit = (tileId: number, ref: unknown) => {
-    const id = rowOf(ref);
+  const kit = (tileId: number, id: number | undefined) => {
     const look = tileCheck ? tileCheck.forTile?.(tileId) ?? tileCheck : unpriced;
     const frozen = !('frozen' in look) || look.frozen !== false;
     const k = id != null ? kitOf(encOf.get(id) ?? null, look, frozen) : null;
@@ -82,7 +83,14 @@ async function load(eId: number) {
         at: s.at,
         words: resultWords(t.measure, s.value, formatGp, t.rule, t.unit),
         sentence: t.measure === 'score' && t.rule && parts ? scoreSentence(t.rule, s.value, parts) : null,
-        kit: kit(t.tileId, s.ref),
+        kit: kit(t.tileId, rowsOf(s.ref)[0]),
+        ...(t.measure === 'teamgear'
+          ? { kits: rowsOf(s.ref).flatMap((id) => {
+              const k = kit(t.tileId, id);
+              const who = whoOf.get(id);
+              return k ? [{ by: who != null ? rsn.get(who) ?? null : null, kit: k }] : [];
+            }) }
+          : {}),
       };
     }),
     out: t.out.map((o) => ({ teamId: o.teamId, team: team.get(o.teamId) ?? '', by: o.playerId != null ? rsn.get(o.playerId) ?? null : null, at: o.at, why: o.why })),

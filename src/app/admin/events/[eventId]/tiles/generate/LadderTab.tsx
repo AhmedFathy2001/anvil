@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import Input from '@/components/Input';
-import { amountText, DIFFICULTIES, hoursText, PACES, nextSeed, rowOf, titleOf, deal, type Difficulty } from '@/lib/boardGen/deal';
+import { amountText, DIFFICULTIES, hoursText, PACES, nextSeed, rowOf, setPoints, titleOf, deal, type Difficulty } from '@/lib/boardGen/deal';
 import { dealLadders, dropPay, extraPoints, groupLevel, groupPoints, groupSize, HOURS_A_DAY, huntHours, isLongShot, LADDER_KINDS, levelSplit, nextStep, pacedPool, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
 import { activePlayers, DEFAULT_TEAM, LENGTHS, MAX_TEAM } from '@/lib/boardGen/board';
 import type { GeneratorData, Pace } from '@/lib/boardGen/types';
@@ -29,8 +29,8 @@ const PREVIEW = 8;
 
 const sum = (list: number[]) => list.reduce((a, x) => a + x, 0);
 const iconOf = (g: LadderGroup) => g.task?.icon ?? g.extras[0]?.icon ?? null;
-const kindOf = (g: LadderGroup) => (g.task && g.steps.length ? (g.task.kind === 'xp' ? 'Skills' : 'Bosses, raids and clues') : g.extras.some((e) => e.kind === 'feat') ? 'One-off feats' : 'Drops only');
-const KIND_ORDER = ['Bosses, raids and clues', 'Skills', 'One-off feats', 'Drops only'];
+const kindOf = (g: LadderGroup) => (g.extras.some((e) => e.pieces) ? 'Sets, paid piece by piece' : g.task && g.steps.length ? (g.task.kind === 'xp' ? 'Skills' : 'Bosses, raids and clues') : g.extras.some((e) => e.kind === 'feat') ? 'One-off feats' : 'Drops only');
+const KIND_ORDER = ['Bosses, raids and clues', 'Skills', 'One-off feats', 'Sets, paid piece by piece', 'Drops only'];
 
 export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
   data: GeneratorData;
@@ -84,12 +84,12 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
     ? KIND_ORDER
     : [...new Set(groups.map(headingOf))].sort((a, b) => (a === 'Anywhere' ? 1 : b === 'Anywhere' ? -1 : by === 'level' ? b.localeCompare(a) : a.localeCompare(b)));
   const q = query.trim().toLowerCase();
-  const hit = (g: LadderGroup) => !q || `${g.name} ${g.extras.map((e) => e.label).join(' ')}`.toLowerCase().includes(q);
+  const hit = (g: LadderGroup) => !q || `${g.name} ${g.extras.flatMap((e) => [e.label, ...(e.pieces ?? []).map((p) => p.label)]).join(' ')}`.toLowerCase().includes(q);
 
   const add = () => {
     const rows = [...groups]
       .sort((a, b) => groupLevel(a) - groupLevel(b) || a.name.localeCompare(b.name))
-      .flatMap((g) => [...rungsOf(g).map((r) => rowOf(r, r.points)), ...g.extras.map((t) => rowOf(deal(t), extraPoints(t, pay)))]);
+      .flatMap((g) => [...rungsOf(g).map((r) => rowOf(r, r.points)), ...g.extras.map((t) => rowOf(deal(t), extraPoints(t, pay), pay))]);
     onAdd(rows, `${rows.length} generated`);
   };
 
@@ -124,6 +124,18 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
               onRemove={() => edit(g.group, { extras: g.extras.filter((e) => e.id !== t.id), lock: true })}
             />
           ))}
+          {g.extras.map((t) => {
+            const set = setPoints(t, pay);
+            return set && (
+              <li key={`${t.id}-pieces`} className="border-t border-card-border-soft py-2 text-xs text-text-muted">
+                <p className="mb-1">One tile. Each piece pays when it lands, all of them pay the bonus.</p>
+                <ul className="space-y-1">
+                  {t.pieces!.map((p, i) => <li key={p.label} className="flex justify-between gap-3"><span>{p.label}, {hoursText(p.hours)}</span><b className="tabular-nums text-foreground/85">{set.pieces[i]}</b></li>)}
+                  <li className="flex justify-between gap-3 text-gold"><span>Bonus for the full set</span><b className="tabular-nums">{set.bonus}</b></li>
+                </ul>
+              </li>
+            );
+          })}
         </ul>
         <div className="mt-3 flex flex-wrap gap-2">
           {hasSteps && (
@@ -260,7 +272,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
           </div>
           <p className="text-xs text-text-muted">{total > data.room ? `The board has room for ${data.room} more.` : 'Nothing is saved until you add them. After that they are ordinary tiles you can edit.'}</p>
         </div>
-        <aside className="space-y-6">
+        <aside className="space-y-6 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto">
           {panel && <section className="hidden rounded-xl border border-gold/40 bg-brown-dark p-4 lg:block">{panel}</section>}
           <HuntFacts groups={groups} total={total} points={points} days={settings.days} team={settings.team} pace={state.pace} pay={pay} />
         </aside>

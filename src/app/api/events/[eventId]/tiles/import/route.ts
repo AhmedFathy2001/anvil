@@ -25,7 +25,7 @@ import { track } from '@/lib/analytics';
 import { applyKillTypeAlias, killSourceOf, resolveKillsRow } from '@/lib/killSource';
 import { competeError, isCompeteMeasure } from '@/lib/competeRules';
 import { capEligible, serializeCapBy, validateCapBy } from '@/lib/tileCaps';
-import { COMBO_TILE_TYPE, MAX_COMBO_PARTS, MIN_COMBO_PARTS, serializeComboRule, validateComboRule, validateComboWeight } from '@/lib/combo';
+import { COMBO_TILE_TYPE, MAX_COMBO_PARTS, MIN_COMBO_PARTS, parseComboRule, serializeComboRule, validateComboRule, validateComboWeight } from '@/lib/combo';
 
 // Bulk tile import — maps CSV/JSON rows onto an event's tiles by position (row order).
 // Built for Point Hunt boards where configuring hundreds of tiles one at a time is
@@ -387,7 +387,7 @@ function validateRowKind(
   // A competitive measure (lib/competeRules), checked as the single-tile PUT does: an XP or hiscores KC
   // tile ranks on its gains ('most' alone); every other measure needs a kind the plugin times or counts.
   if (row.compete != null && row.compete !== '') {
-    if (!isCompeteMeasure(row.compete)) return `Row ${i + 1}: compete must be one of most, fastest, cheapest, score, supplies, food, longest.`;
+    if (!isCompeteMeasure(row.compete)) return `Row ${i + 1}: compete must be one of most, fastest, cheapest, teamgear, score, supplies, food, longest.`;
     if (row.compete === 'score') return `Row ${i + 1}: a scored contest needs its weights: set it up in the tile editor.`;
     const err = hasStat ? (row.compete === 'most' ? null : 'a hiscores tile can only be won by Most.') : competeError(effTileType, row.compete);
     if (err) return `Row ${i + 1}: ${err}`;
@@ -938,12 +938,14 @@ export async function POST(
     await writeEasier(tx, rowIndex, parent);
     const partRows = comboParts.get(rowIndex);
     if (!partRows) return;
+    // Only a combo that scores each piece reads its parts' points (lib/combo ComboRule.pieces).
+    const pieces = parseComboRule((rows[rowIndex] as ImportRow).comboRule).pieces === true;
     await tx.delete(tiles).where(and(eq(tiles.parentTileId, parent.id), isNull(tiles.easeLevel)));
     for (const [k, part] of partRows.entries()) {
       const fields = tileFieldsFromRow(part, true, partDerived.get(rowIndex)![k]);
       const label = typeof fields.label === 'string' && fields.label ? fields.label : `Part ${k + 1}`;
       const weight = validateComboWeight(part.comboWeight);
-      await tx.insert(tiles).values({ eventId: eId, position: parent.position, label, ...fields, points: 0, parentTileId: parent.id, comboWeight: weight.ok ? weight.value : null });
+      await tx.insert(tiles).values({ eventId: eId, position: parent.position, label, ...fields, points: pieces && typeof fields.points === 'number' ? fields.points : 0, parentTileId: parent.id, comboWeight: weight.ok ? weight.value : null });
     }
   };
 

@@ -61,7 +61,9 @@ export function howItsWon(t: WinTile, what?: string | null): string | null {
     case 'fastest':
       return `Fastest wins: the team with the fastest clear ${end}`;
     case 'cheapest':
-      return `Cheapest gear wins: the team whose clear was done in the cheapest gear (its GE value, untradeables free) ${end}`;
+      return `Cheapest gear wins: the team whose clear was done in the cheapest gear (its GE value; earned items are free unless the clan priced them) ${end}`;
+    case 'teamgear':
+      return `Cheapest team gear wins: everyone’s gear in the raid is added up, and the team whose clear came to the least ${end} Everyone in the raid has to be on your team in Anvil, with the plugin on, when it ends; the run counts once all of their reports are in.`;
     case 'score':
       return `Best score wins: the team with the lowest score (the clear time plus the costs the tile weighs) ${end}`;
     case 'supplies':

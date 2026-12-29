@@ -7,7 +7,7 @@ import bossCategories from '@/data/bossCategories.json';
 import { analyzeEffort, quickestSourceFinder, type Floor } from '@/lib/balanceEffort';
 import { clogItemLabels } from '@/lib/clogDataset';
 import { BOSSES, SKILLS } from '@/lib/constants';
-import { AWAKENED_BOSSES, BLOOD_TORVA_KIT_ID, contentId, contentLevel, JAD_CHALLENGES, SIGIL_CONTRACTS, type ContentLevel } from '@/lib/contentLevels';
+import { AWAKENED_BOSSES, BLOOD_TORVA_KIT_ID, contentId, contentLevel, JAD_CHALLENGES, SIGIL_CONTRACTS, skillPoints, type ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { autoRegion, tileRegionName } from '@/lib/regionUnlocks';
 import { deriveTileIcon, itemIconUrl } from '@/lib/tileIcons';
@@ -51,7 +51,12 @@ const STAR_DROPS: [Mix, string, string[]][] = [
   ['slayer', 'Any noxious halberd piece', ['Noxious point', 'Noxious blade', 'Noxious pommel']],
   ['slayer', 'Araxyte fang', ['Araxyte fang']],
   ['bosses', 'Ultor vestige', ['Ultor vestige']],
+  ['bosses', 'Venator shard', ['Venator shard']],
   ['bosses', 'Ancient icon', ['Ancient icon']],
+  ['bosses', 'Any Corporeal Beast sigil', ['Spectral sigil', 'Arcane sigil', 'Elysian sigil']],
+  ['bosses', 'Any Nightmare staff orb', ['Eldritch orb', 'Harmonised orb', 'Volatile orb']],
+  ['bosses', "Any Inquisitor's piece", ["Inquisitor's great helm", "Inquisitor's hauberk", "Inquisitor's plateskirt", "Inquisitor's mace"]],
+  ['slayer', 'Any Abyssal bludgeon piece', ['Bludgeon spine', 'Bludgeon claw', 'Bludgeon axon']],
   ['bosses', 'Berserker ring', ['Berserker ring']],
   ['bosses', 'Archers ring', ['Archers ring']],
   ['bosses', 'Dragon axe', ['Dragon axe']],
@@ -125,6 +130,8 @@ const CHEST_OF: [RegExp, string][] = [
 ];
 /** Log slots nobody would call an achievement. */
 const DULL = /teleport|page$|shards$|splinters|^dossier$|^catalytic talisman$/i;
+/** Uniques everyone gets in the first few kills, or one slot of a set that has a tile of its own. */
+const COMMON = /^frozen cache$| tablet$| quartz$|^awakener's orb$|^chromium ingot$|^barrel of |lockbox$|waystone$|^holy elixir$|^virtus |^(breach|eye|jewel) of the (scarab|corruptor|sun)$|^jewel of amascut$|^abyssal pearls$|^adamant boots$|^mystic robe top|^giant egg sac|^pristine spider silk$/i;
 
 const CATEGORY = new Map(bossCategories.categories.flatMap((c) => c.bosses.map((b): [string, string] => [b, c.key])));
 const SLAYER_BOSSES = new Set(['araxxor', 'shellbaneGryphon']);
@@ -264,8 +271,8 @@ function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
     drop(mix, label, ids, true);
   }
   for (const [id, name] of labels) {
-    if (taken.has(id) || DULL.test(name) || !sourceOf(id)?.curated) continue;
-    drop(null, name, [id], false);
+    if (taken.has(id) || DULL.test(name) || COMMON.test(name) || !sourceOf(id)?.curated) continue;
+    drop(null, name.replace(/ \((?:damaged|full|empty|tarnished|uncharged)\)$/, ''), [id], false);
   }
   return out;
 }
@@ -282,7 +289,7 @@ function styleOf(d: Pick<PoolTask, 'kind' | 'mix' | 'row'>): TaskStyle {
 }
 
 const ITEM_IDS = new Map([...clogItemLabels()].map(([id, name]): [string, number] => [name.toLowerCase(), id]));
-const itemId = (name: string) => ITEM_IDS.get(name.trim().toLowerCase());
+export const itemId = (name: string) => ITEM_IDS.get(name.trim().toLowerCase());
 
 /**
  * Hours in a casual clan. The slow player's own time, but never less than the average one's, and at most
@@ -345,7 +352,7 @@ function ideaTasks(base: readonly PoolTask[], sourceOf: ReturnType<typeof quicke
     const picture = d.row.parts ? rowAsTile(d.row.parts[0], i + 1) : tiles[i];
     out.push({
       id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', mix: d.mix, ...(d.also ? { also: d.also } : {}), style: d.style, group: d.family.startsWith('from:') ? d.family : `idea:${d.id}`, groupName: d.name, family: d.family,
-      level: d.level, hours: average, strong: Math.min(strong, average), casual: casualTime(average, slow ?? average * factor), icon: d.iconItem ? itemIconUrl(d.iconItem) : (deriveTileIcon(picture) ?? byId.get(d.like?.ids[0] ?? '')?.icon ?? null), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
+      level: d.level, skill: skillPoints({ id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', style: d.style, level: d.level }), hours: average, strong: Math.min(strong, average), casual: casualTime(average, slow ?? average * factor), icon: d.iconItem ? itemIconUrl(d.iconItem) : (deriveTileIcon(picture) ?? byId.get(d.like?.ids[0] ?? '')?.icon ?? null), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
       label: d.label, track: d.amountIn === 'stat' || d.amountIn === 'parts' ? 'hiscores' : 'plugin', star: !d.hidden,
       ...(d.labelOne ? { labelOne: d.labelOne } : {}), ...(d.amountIn ? { amountIn: d.amountIn } : {}), ...(d.pvp ? { pvp: true } : {}), ...(d.crew ? { crew: d.crew } : {}),
       row: { ...rows[i], category: d.name, ...(told ? { effortConfig: { expectedHours: Math.max(0.1, Math.round(average * 10) / 10) } } : {}) },
@@ -392,6 +399,7 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
       casual: casualTime(hours, e.hours![2] / at(d)),
       level: d.level ?? FLOOR_LEVEL[e.floor],
       hours,
+      skill: skillPoints({ id: d.id, kind: d.kind, style: styleOf(d), level: d.level ?? FLOOR_LEVEL[e.floor] }),
       icon: deriveTileIcon(tile),
       region: tileRegionName(autoRegion({ ...tile, label: `${d.label} ${d.groupName}` }).region),
       row: d.id === 'feat:awakened-set' ? { ...d.row, effortConfig: { expectedHours: Math.round(hours * 10) / 10 } } : d.row,

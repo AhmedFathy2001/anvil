@@ -50,6 +50,10 @@ import { partGoalText } from '@/lib/comboPartGoal';
 import { mixPartShare, partFigures, partHasCount, partPercent, partUnit } from '@/lib/comboPartView';
 import { ProofExtrasEditor, ProofExtrasList, StartShotDraft } from './ProofExtras';
 import type { ProofAttachmentInput } from '@/lib/proofAttachments';
+import { parseConditions } from '@/lib/tileConditions';
+import GearPricesNote from '@/components/board/GearPricesNote';
+import { usesGearValue } from '@/lib/gearPrices';
+import { normalizeScoreRule, type ScoreRule } from '@/lib/competeScore';
 import CompeteStandings from '@/components/board/CompeteStandings';
 import StreakBoard from '@/components/board/StreakBoard';
 import TileMarks from '@/components/board/TileMarks';
@@ -184,6 +188,15 @@ const SUBMIT_BAR = 'sticky bottom-0 z-[5] -mx-3 -mb-3 rounded-b-lg border-t bord
  *  sight, and Submit looked dead. */
 function SubmitError({ text }: { text: string }) {
   return text ? <p role="alert" className="mb-2 text-sm text-red-400">{text}</p> : null;
+}
+
+/** A scored tile's weights from its stored JSON, or null. */
+function scoringOf(raw: string | null | undefined): ScoreRule | null {
+  try {
+    return raw ? normalizeScoreRule(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
 }
 
 export default function TileDetailModal({
@@ -986,6 +999,7 @@ export default function TileDetailModal({
           {/* What the tile tracks — the admin-configured items/NPCs/raid. Item lists are
               suppressed when the per-item progress section below already names them. */}
           <TileTargets tile={tile} hideItems={!!perItemProgress?.length} />
+          {usesGearValue({ compete: tile.compete, scoring: scoringOf(tile.scoring), gear: parseConditions(tile.conditions ?? null)?.gear }) && <GearPricesNote eventId={eventId} tileId={tile.id} />}
           <CompeteStandings eventId={eventId} tileId={tile.id} measure={tile.compete} ended={ended} myTeamId={teamId} />
           <StreakBoard tile={tile} submissions={submissions} />
 

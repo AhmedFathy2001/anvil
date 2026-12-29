@@ -1074,7 +1074,7 @@ export const tiles = pgTable('tiles', {
   // tile-wide rules (nobody dies, teammates inside, the count when the event started, a ToA level for
   // a drop). Judged on the site from the plugin's facts. NULL = none.
   conditions: text('conditions'),
-  // COMPETITIVE tiles (lib/competeRules): 'most' | 'fastest' | 'cheapest'. The tile never completes
+  // COMPETITIVE tiles (lib/competeRules): 'most' | 'fastest' | 'cheapest' | 'teamgear' and more. The tile never completes
   // during the event; the team with the best result holds it, and when the event ends it completes for
   // them alone (lib/competeSettle). NULL = an ordinary pass/fail tile.
   compete: text('compete'),
@@ -8070,4 +8070,22 @@ export const contentViewTotals = pgTable(
     lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.kind, t.itemId] })],
+);
+
+/**
+ * drizzle/0412. A host's own prices for its gear budgets (lib/gearPrices): what an item counts for in
+ * place of its market price, or of nothing when it has none. `event_id` null is the clan's list, else
+ * one event's own, laid over it. Append only: each save is a new row, and a tile reads the newest one
+ * from before it opened. Who saved it is in clan_audit_log.
+ */
+export const gearPriceLists = pgTable(
+  'gear_price_lists',
+  {
+    id: serial('id').primaryKey(),
+    clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
+    eventId: integer('event_id').references(() => events.id, { onDelete: 'cascade' }),
+    prices: jsonb('prices').$type<{ id: number; name: string; gp: number; ids: number[] }[]>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('gear_price_lists_clan_idx').on(t.clanId, t.eventId)],
 );

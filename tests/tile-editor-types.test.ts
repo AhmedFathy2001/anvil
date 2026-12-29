@@ -59,7 +59,7 @@ test('a timed clear is a raid or wave tile, or a timed kill, by its activity', (
 
 test('"How it\'s won" offers only what the server takes for the kind', () => {
   const words = (k: Parameters<typeof winChoicesFor>[0], o: Parameters<typeof winChoicesFor>[1] = {}) => winChoicesFor(k, o).map((x) => x.label);
-  assert.deepEqual(words('raid'), ['Just do it', 'First to finish', 'Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
+  assert.deepEqual(words('raid'), ['Just do it', 'First to finish', 'Fastest', 'Cheapest gear', 'Cheapest team gear', 'Fewest supplies', 'Most']);
   assert.deepEqual(words('timed'), ['Just do it', 'First to finish', 'Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
   assert.deepEqual(words('kill'), ['Just do it', 'First to finish', 'Cheapest gear', 'Fewest supplies', 'Most', 'Longest survived']);
   // Items, XP and hiscores kill counts: Most alone.
@@ -67,7 +67,7 @@ test('"How it\'s won" offers only what the server takes for the kind', () => {
   // Everything else: pass or fail, or first to finish.
   assert.deepEqual(words(null), ['Just do it', 'First to finish']);
   // A challenge event: every tile is a contest. A mission has its own lockout.
-  assert.deepEqual(words('raid', { challenge: true }), ['Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
+  assert.deepEqual(words('raid', { challenge: true }), ['Fastest', 'Cheapest gear', 'Cheapest team gear', 'Fewest supplies', 'Most']);
   assert.deepEqual(words(null, { mission: true }), ['Just do it']);
   // A task library entry doesn't keep first to finish.
   assert.deepEqual(words('stat', { noFirst: true }), ['Just do it', 'Most']);
