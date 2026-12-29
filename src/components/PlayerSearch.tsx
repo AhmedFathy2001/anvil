@@ -1,23 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import ClanLink from '@/components/ClanLink';
+import AccountTypePicker from '@/components/AccountTypePicker';
 import HiscoresResult from '@/components/HiscoresResult';
 import Input from '@/components/Input';
+import PlayerHitRow, { type PlayerHit } from '@/components/PlayerHitRow';
 import { sameTypedName, useHiscoresLookup } from '@/components/useHiscoresLookup';
-
-interface Hit {
-  rsn: string;
-  overallXp: number | null;
-  clanName: string | null;
-}
-
-function compact(n: number): string {
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}b`;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}m`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}k`;
-  return String(n);
-}
+import { noPlayerLine, type SearchType } from '@/lib/searchTypes';
 
 /**
  * Find a character by name.
@@ -31,13 +20,14 @@ function compact(n: number): string {
  */
 export default function PlayerSearch({ placeholder = 'Look up a character…' }: { placeholder?: string }) {
   const [q, setQ] = useState('');
-  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [hits, setHits] = useState<PlayerHit[] | null>(null);
+  const [type, setType] = useState<SearchType | null>(null);
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
   const term = q.trim();
   // Anvil first, then the hiscores for a name nobody here has.
   const missing = hits !== null && !loading && term.length <= 12 && !hits.some((h) => sameTypedName(h.rsn, term));
-  const outside = useHiscoresLookup(missing ? term : null);
+  const outside = useHiscoresLookup(missing ? term : null, type);
 
   useEffect(() => {
     const term = q.trim();
@@ -49,7 +39,7 @@ export default function PlayerSearch({ placeholder = 'Look up a character…' }:
     setLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/players/search?q=${encodeURIComponent(term)}`);
+        const res = await fetch(`/api/players/search?q=${encodeURIComponent(term)}${type ? `&type=${type}` : ''}`);
         const data = await res.json().catch(() => ({ results: [] }));
         // A slower earlier request must not overwrite a newer answer.
         if (mine === seq.current) setHits(data.results ?? []);
@@ -60,10 +50,11 @@ export default function PlayerSearch({ placeholder = 'Look up a character…' }:
       }
     }, 220);
     return () => clearTimeout(timer);
-  }, [q]);
+  }, [q, type]);
 
   return (
-    <div className="relative">
+    <div className="relative flex flex-col gap-2 sm:flex-row">
+      <AccountTypePicker value={type} onChange={setType} className="sm:w-[190px]" />
       <Input
         type="search"
         value={q}
@@ -74,28 +65,12 @@ export default function PlayerSearch({ placeholder = 'Look up a character…' }:
       />
 
       {hits !== null && (
-        <div className="absolute z-20 mt-1.5 w-full overflow-hidden rounded-xl border border-card-border bg-card-bg shadow-lg sm:w-72">
+        <div className="absolute right-0 top-full z-20 mt-1.5 w-full overflow-hidden rounded-xl border border-card-border bg-card-bg shadow-lg sm:w-72">
           {hits.length === 0 && loading && <p className="px-3.5 py-2.5 text-[12.5px] text-text-muted">Looking…</p>}
           {hits.map((h) => (
-              <ClanLink
-                key={h.rsn}
-                href={`/p/${encodeURIComponent(h.rsn)}`}
-                className="flex items-center gap-3 px-3.5 py-2 transition-colors hover:bg-brown-light/40"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13.5px]">{h.rsn}</span>
-                  {h.clanName && (
-                    <span className="block truncate text-[11px] text-text-muted">{h.clanName}</span>
-                  )}
-                </span>
-                {h.overallXp != null && (
-                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-dim">
-                    {compact(h.overallXp)}
-                  </span>
-                )}
-              </ClanLink>
-            ))}
-          {!loading && <HiscoresResult {...outside} none={hits.length === 0 ? 'Nobody by that name on Anvil or the hiscores.' : null} />}
+            <PlayerHitRow key={h.rsn} hit={h} xp />
+          ))}
+          {!loading && <HiscoresResult {...outside} none={hits.length === 0 ? noPlayerLine(type) : null} />}
         </div>
       )}
     </div>

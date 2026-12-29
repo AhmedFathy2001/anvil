@@ -912,6 +912,8 @@ export const events = pgTable('events', {
   // The fairness switch: only the board's owner, the clan's owner and the people named on this board
   // run it. Other staff (who may be playing) get the member's view: no Manage, no Edit, no hidden tiles.
   ownerOnly: boolean('owner_only').notNull().default(false),
+  // A goals board shown on Anvil (lib/goalListing, migration 0414): who turned it on; null = by link only.
+  goalListedBy: integer('goal_listed_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
 }, (table) => [
   // The public events directory (lib/eventsDirectoryDb, migration 0201): partial, advertised rows only.
   index('events_advertised_start_idx').on(table.startDate).where(sql`${table.advertised} = true`),

@@ -2360,6 +2360,13 @@
       "when": 1797450654000,
       "tag": "0411_drop_old_clans_view",
       "breakpoints": true
+    },
+    {
+      "idx": 407,
+      "version": "7",
+      "when": 1797450834000,
+      "tag": "0414_goal_board_listing",
+      "breakpoints": true
     }
   ]
 }

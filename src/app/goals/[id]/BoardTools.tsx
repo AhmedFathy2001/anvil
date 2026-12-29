@@ -25,6 +25,7 @@ export default function BoardTools({
   role,
   rsn,
   streams,
+  listed,
 }: {
   boardId: number;
   name: string;
@@ -40,6 +41,8 @@ export default function BoardTools({
   rsn: string;
   /** The owner streams: the overlay sits up front. Everybody else finds it inside Edit board. */
   streams: boolean;
+  /** Shown on Anvil (lib/goalListing); null when this viewer has no say in it. */
+  listed: boolean | null;
 }) {
   const router = useRouter();
   const { confirm } = useDialog();
@@ -53,14 +56,16 @@ export default function BoardTools({
   const [error, setError] = useState<string | null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const [inviteOn, setInviteOn] = useState(invite);
+  const [listedOn, setListedOn] = useState(listed === true);
 
-  // Saves on its own, apart from the name and date.
-  async function toggleInvite(next: boolean) {
-    setInviteOn(next);
+  // These save on their own, apart from the name and date.
+  async function toggle(key: 'invite' | 'listed', next: boolean) {
+    const set = key === 'invite' ? setInviteOn : setListedOn;
+    set(next);
     setError(null);
-    const res = await fetch(`/api/goals/boards/${boardId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invite: next }) });
+    const res = await fetch(`/api/goals/boards/${boardId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [key]: next }) });
     if (!res.ok) {
-      setInviteOn(!next);
+      set(!next);
       const data: { error?: string } = await res.json().catch(() => ({}));
       setError(data.error ?? 'That didn’t save. Try again.');
     }
@@ -157,8 +162,16 @@ export default function BoardTools({
             </label>
           </div>
           {owner && (
-          <div className="mt-4 border-t border-card-border pt-4">
-            <Switch checked={inviteOn} onChange={toggleInvite} className="text-[13px]">
+          <div className="mt-4 space-y-4 border-t border-card-border pt-4">
+            {listed !== null && (
+              <div>
+                <Switch checked={listedOn} onChange={(v) => toggle('listed', v)} className="text-[13px]">
+                  Show this board on Anvil
+                </Switch>
+                <p className="mt-1 text-[12px] text-text-dim">Anyone can find it on the Goals page and when they search {rsn}. Off, only people with the link see it.</p>
+              </div>
+            )}
+            <Switch checked={inviteOn} onChange={(v) => toggle('invite', v)} className="text-[13px]">
               Show {streams ? 'viewers' : 'visitors'} a one-time &ldquo;make a board of your own&rdquo; line after their first call
             </Switch>
           </div>

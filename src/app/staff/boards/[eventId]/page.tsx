@@ -15,6 +15,7 @@ import { requirePlatformPage } from '@/lib/platformAccess';
 import { getTierBands } from '@/lib/pluginConfig';
 import { tilesFrozenByStart } from '@/lib/practiceRules';
 import { logStaffAccess } from '@/lib/staffAccess';
+import { clansOpenTo } from '@/lib/staffStepIn';
 import { modeLabel } from '@/lib/staffBoards';
 import { boardStatus, BOARD_STATUS_LABEL } from '@/lib/staffBoardsRules';
 import { canEditClanBoard } from '@/lib/staffBoardEditRules';
@@ -22,7 +23,8 @@ import type { Submission, Tile } from '@/lib/types';
 import { isPointsMode } from '@/lib/utils';
 
 import CopyBoardToLab from '../CopyBoardToLab';
-import { dates, STATUS_CLS } from '../boardsView';
+import { dates, MANAGE_REASONS, STATUS_CLS } from '../boardsView';
+import ManageAsStaff from '../ManageAsStaff';
 import StaffBoardClient from './StaffBoardClient';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +44,7 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
   if (!Number.isInteger(id) || id <= 0) notFound();
   // clan-scope: global -- platform staff, reading any clan's board.
   const [row] = await db
-    .select({ event: events, clan: { id: hosts.id, name: hosts.name } })
+    .select({ event: events, clan: { id: hosts.id, name: hosts.name, slug: hosts.slug, kind: hosts.kind } })
     .from(events)
     .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(eq(events.id, id))
@@ -51,6 +53,7 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
   const { event, clan } = row;
   await logStaffAccess(actor.user.userId, { kind: 'clan_board', clanId: clan.id, term: `#${event.id} ${event.name}` });
   const canCopy = hasPlatformRole(actor.role, 'staff');
+  const openTo = canCopy ? await clansOpenTo(actor.user.userId) : new Set<number>();
   // Rendering only: every write re-checks the role live (lib/staffBoardEdit staffBoardEditor).
   const canEdit = canEditClanBoard(actor.role);
 
@@ -131,7 +134,10 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
         </div>
         {canCopy && (
           <div className="sm:text-right">
-            <CopyBoardToLab eventId={event.id} size="md" />
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              <ManageAsStaff clans={[{ ...clan, open: openTo.has(clan.id) }]} path={`/admin/events/${event.id}`} label="Manage as the clan does" title={`Manage ${event.name}`} reasons={MANAGE_REASONS} />
+              <CopyBoardToLab eventId={event.id} size="md" />
+            </div>
             <p className="mt-1 max-w-xs text-[11px] text-text-muted">
               All {board.length} tiles and the rules, on a private board on your own character. Nothing here changes.
             </p>

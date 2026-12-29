@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
-import { editableGoalBoard } from '@/lib/goalEditor';
+import { editableGoalBoard, noteStaffEdit } from '@/lib/goalEditor';
 import { goalHelperToken, goalHelpersOf, removeGoalHelper } from '@/lib/goalHelpers';
 
 // A goals board's helpers (lib/goalHelpers), managed by its owner:
@@ -40,6 +40,7 @@ export async function POST(request: Request, { params }: Ctx) {
   const body = (await request.json().catch(() => null)) as { action?: unknown } | null;
   if (body?.action !== 'new-link') return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
   const token = await goalHelperToken(got.board.event.id, true);
+  await noteStaffEdit(got.board, 'made a new helper link');
   return NextResponse.json({ path: `/goals/help/${token}` });
 }
 
@@ -50,6 +51,7 @@ export async function DELETE(request: Request, { params }: Ctx) {
   if (!Number.isInteger(userId) || userId <= 0) return NextResponse.json({ error: 'Who?' }, { status: 400 });
   if (got.board.role !== 'owner' && userId !== got.session.userId) return NextResponse.json({ error: 'Only the board’s owner can do that.' }, { status: 403 });
   await removeGoalHelper(got.board.event.id, userId);
+  await noteStaffEdit(got.board, 'removed a helper');
   // The owner removing someone: the link they joined by stops working too, or they'd just rejoin.
   if (got.board.role === 'owner' && userId !== got.session.userId) {
     const token = await goalHelperToken(got.board.event.id, true);

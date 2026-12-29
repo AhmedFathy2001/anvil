@@ -79,6 +79,17 @@ export function mayManageGoals(viewer: { playerId: number | null; isPlatformStaf
   return owner.claimedAt != null && viewer.playerId != null && viewer.playerId === owner.accountPlayerId;
 }
 
+/**
+ * May this person show the board on Anvil, or stop showing it (lib/goalListing)? Putting somebody's
+ * board in front of everyone is their call alone, so staff can't for a claimed character; they can
+ * for one nobody has claimed (a creator's prepared board). Anyone who manages it may take it down.
+ */
+export function mayListBoard(on: boolean, viewer: { playerId: number | null; isPlatformStaff: boolean } | null, owner: GoalOwnerFacts): boolean {
+  if (!on) return mayManageGoals(viewer, owner);
+  if (!viewer) return false;
+  return owner.claimedAt != null ? viewer.playerId != null && viewer.playerId === owner.accountPlayerId : viewer.isPlatformStaff;
+}
+
 // ── One goal's line on the page ──────────────────────────────────────────────────────────────────
 
 export interface GoalLineInput {

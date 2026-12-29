@@ -5,7 +5,7 @@
  */
 
 import type { SpriteName } from '@/components/ItemSlot';
-export type LineIcon = 'today' | 'inbox' | 'clans' | 'people' | 'money' | 'tools';
+export type LineIcon = 'today' | 'inbox' | 'clans' | 'boards' | 'people' | 'money' | 'tools';
 
 export interface SidebarItem {
   href: string;

@@ -4,12 +4,13 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts } from '@/db/schema';
 import { normalizeRsn, verifyUser } from '@/lib/auth';
-import { isPlatformStaff } from '@/lib/analytics';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { findOrCreateAccount } from '@/lib/roster';
 import { isModeKey } from '@/lib/worldModes';
 import { checkGoalBoardName, checkGoalDeadline } from '@/lib/goalBoardRules';
-import { createGoalBoard, mayManageCharacterGoals } from '@/lib/goalBoards';
+import { mayManageGoals } from '@/lib/goalBoardRules';
+import { createGoalBoard, goalViewer } from '@/lib/goalBoards';
+import { logStaffAccess } from '@/lib/staffAccess';
 
 // Goals boards (lib/goalBoards). POST makes one for a character:
 //   { accountId, name, deadline?: 'YYYY-MM-DD', worldModes?: string[], mainGameOff?: boolean }
@@ -33,8 +34,8 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
-  const staff = await isPlatformStaff(session.userId);
-  const viewer = { playerId: session.playerId ?? null, isPlatformStaff: staff };
+  const viewer = await goalViewer(session);
+  const staff = viewer.isPlatformStaff;
 
   let accountId = Number(body.accountId);
   if (!Number.isInteger(accountId) || accountId <= 0) {
@@ -44,9 +45,10 @@ export async function POST(request: Request) {
     accountId = (await findOrCreateAccount({ rsn, rsnNormalized: normalizeRsn(rsn) })).id;
   }
   // clan-scope: global -- the character exists.
-  const exists = await db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { id: true } });
+  const exists = await db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { rsn: true, playerId: true, claimedAt: true } });
   if (!exists) return NextResponse.json({ error: 'No such character.' }, { status: 404 });
-  if (!(await mayManageCharacterGoals(accountId, viewer))) {
+  const facts = { accountPlayerId: exists.playerId, claimedAt: exists.claimedAt };
+  if (!mayManageGoals(viewer, facts)) {
     return NextResponse.json({ error: 'Only the character’s owner can make its goals boards.' }, { status: 403 });
   }
 
@@ -66,5 +68,9 @@ export async function POST(request: Request) {
     byPlatformStaff: staff,
   });
   if (!made.ok) return NextResponse.json({ error: made.error }, { status: 400 });
+  // For somebody else's character: written down, like every staff change.
+  if (!mayManageGoals({ ...viewer, isPlatformStaff: false }, facts)) {
+    await logStaffAccess(session.userId, { kind: 'goal_board_edit', clanId: made.host.id, term: `${exists.rsn}, ${name.value}: made the board` });
+  }
   return NextResponse.json({ ok: true, eventId: made.eventId, accountId });
 }

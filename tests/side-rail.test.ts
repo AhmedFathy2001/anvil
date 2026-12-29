@@ -4,17 +4,17 @@ import { findStaffPages, inboxCount, platformRows, staffPages } from '../src/lib
 import { childOn } from '../src/components/shell/RailGroups.tsx';
 import { CLAN_ROWS, EVENTS_ALSO } from '../src/lib/railTypes.ts';
 
-test('the platform box is six rows, Inbox counting every queue', () => {
+test('the platform box is seven rows, Inbox counting every queue', () => {
   const badges = { '/staff': 1, '/staff/feedback': 2, '/staff/reports': 3, '/staff/live': 1, '/staff/ownership': 0, '/staff/errors': 4, '/staff/guides': 2, '/staff/prepared': 1 };
   const rows = platformRows(true, badges);
-  assert.deepEqual(rows.map((r) => r.label), ['Today', 'Inbox', 'Clans', 'People', 'Money', 'Tools']);
+  assert.deepEqual(rows.map((r) => r.label), ['Today', 'Inbox', 'Clans', 'Boards', 'People', 'Money', 'Tools']);
   assert.equal(inboxCount(badges), 10);
   assert.equal(rows[1].badge, 10);
-  assert.equal(rows[5].badge, 3);
+  assert.equal(rows[6].badge, 3);
   // Without root there is no Money, only the subscriptions list, and no Analytics tool.
   const support = platformRows(false, {});
-  assert.equal(support[4].label, 'Subscriptions');
-  assert.ok(!support[5].children!.some((c) => c.href === '/staff/analytics'));
+  assert.equal(support[5].label, 'Subscriptions');
+  assert.ok(!support[6].children!.some((c) => c.href === '/staff/analytics'));
 });
 
 test('find a staff page reaches pages no row lists', () => {

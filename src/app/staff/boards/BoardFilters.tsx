@@ -37,7 +37,9 @@ export default function BoardFilters({ clans, counts }: { clans?: { id: number; 
   }, [q]);
 
   const all = counts ? BOARD_STATUSES.reduce((s, k) => s + counts[k], 0) : 0;
-  const what = clans ? 'Search a board or clan' : 'Search a character or board';
+  const comps = params.get('tab') === 'competitions';
+  const what = comps ? 'Search a competition, clan, skill or boss' : clans ? 'Search a board or clan' : 'Search a character or board';
+  const filtered = !!(params.get('q') || params.get('clan') || params.get('status'));
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={what} className="min-w-[14rem] flex-1" aria-label={what} />
@@ -54,11 +56,23 @@ export default function BoardFilters({ clans, counts }: { clans?: { id: number; 
         onChange={(v) => go({ status: v })}
         options={[
           { value: '', label: `Any status (${all})` },
-          ...BOARD_STATUSES.map((s) => ({ value: s, label: `${BOARD_STATUS_LABEL[s]} (${counts[s]})` })),
+          ...BOARD_STATUSES.filter((s) => !comps || s !== 'draft').map((s) => ({ value: s, label: `${BOARD_STATUS_LABEL[s]} (${counts[s]})` })),
         ]}
         ariaLabel="Status"
         className="w-48"
       />}
+      {filtered && (
+        <button
+          type="button"
+          onClick={() => {
+            setQ('');
+            go({ q: '', clan: '', status: '' });
+          }}
+          className="min-h-10 px-2 text-sm text-text-muted hover:text-gold"
+        >
+          Clear
+        </button>
+      )}
     </div>
   );
 }

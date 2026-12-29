@@ -15,7 +15,6 @@ const ABOUT: Record<string, string> = {
   '/staff/notices': 'Notices shown to everyone, or to some.',
   '/staff/discover': 'The tips the plugin panel shows on Discover.',
   '/staff/discord': "Anvil's own Discord server, and the plugin event chat switch.",
-  '/staff/boards': 'Clan boards, goal boards, and the ones prepared for creators.',
   '/staff/prepared': 'Creator spaces built by Anvil and handed over with a claim link.',
   '/staff/lab': 'Try any tile kind on your own account without a real bingo.',
   '/staff/chat-patterns': 'The chat lines every plugin reads, and the game-mode lines.',

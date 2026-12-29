@@ -4,7 +4,7 @@ import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { clogPageNames } from '@/lib/clogDataset';
 import { checkGoalAdd, checkGoalDue } from '@/lib/goalEditorRules';
-import { addGoal, editGoal, editableGoalBoard, goalsLocked, removeGoal, setManualGoalDone } from '@/lib/goalEditor';
+import { addGoal, editGoal, editableGoalBoard, goalsLocked, noteStaffEdit, removeGoal, setManualGoalDone } from '@/lib/goalEditor';
 
 // A goals board's goals, from its own page (lib/goalEditor):
 //   POST   { kind, metric?, target?, itemIds?, itemNames?, label? }  adds one (lib/goalEditorRules)
@@ -41,6 +41,7 @@ export async function POST(request: Request, { params }: Ctx) {
   if (!due.ok) return NextResponse.json({ error: due.error }, { status: 400 });
   const refused = await addGoal(got.board.event.id, check.tile, due.value);
   if (refused) return NextResponse.json({ error: refused }, { status: 400 });
+  await noteStaffEdit(got.board, `added the goal ${check.tile.label}`);
   return NextResponse.json({ ok: true });
 }
 
@@ -54,10 +55,12 @@ export async function PATCH(request: Request, { params }: Ctx) {
     if (locked) return NextResponse.json({ error: locked }, { status: 400 });
     const refused = await editGoal(got.board.event.id, tileId, { label: body.label, amount: body.amount, description: body.description, icon: body.icon, due: body.due, retrack: body.retrack, reqs: body.reqs });
     if (refused) return NextResponse.json({ error: refused }, { status: 400 });
+    await noteStaffEdit(got.board, `changed goal #${tileId}`);
     return NextResponse.json({ ok: true });
   }
   const refused = await setManualGoalDone(got.board, tileId, body?.done === true);
   if (refused) return NextResponse.json({ error: refused }, { status: 400 });
+  await noteStaffEdit(got.board, `${body?.done === true ? 'ticked' : 'unticked'} goal #${tileId}`);
   return NextResponse.json({ ok: true });
 }
 
@@ -68,5 +71,6 @@ export async function DELETE(request: Request, { params }: Ctx) {
   if (locked) return NextResponse.json({ error: locked }, { status: 400 });
   const tileId = Number(new URL(request.url).searchParams.get('tileId'));
   if (!(await removeGoal(got.board.event.id, tileId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  await noteStaffEdit(got.board, `removed goal #${tileId}`);
   return NextResponse.json({ ok: true });
 }

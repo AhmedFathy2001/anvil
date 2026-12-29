@@ -2,12 +2,16 @@ import { NextResponse } from 'next/server';
 
 import { getClientIp } from '@/lib/clientIp';
 import { outsideName } from '@/lib/outsideYearRules';
-import { publicHiscoresCard } from '@/lib/publicHiscoresCard';
+import { anyHiscoresCard, publicHiscoresCard, tableHiscoresCard } from '@/lib/publicHiscoresCard';
 import { rateLimitByKey } from '@/lib/rate-limit';
+import { isSearchType, SEARCH_TYPE_LABEL, SEARCH_TYPE_TABLE } from '@/lib/searchTypes';
 
 /**
  * The second step of every player search: a whole name nobody on Anvil has, asked of the hiscores.
  * Says the same for a name Anvil hides as for one it has never seen (lib/publicHiscoresCard).
+ *
+ * `type` asks that account type's own table (lib/searchTypes); without one, a name the main table has
+ * nothing for is tried on Hardcore Worlds too, as its page does.
  *
  * Asked while somebody is still typing, so it doesn't start daily readings: "Zezi" is not a player
  * anyone wanted. Opening their page does.
@@ -15,13 +19,20 @@ import { rateLimitByKey } from '@/lib/rate-limit';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const rsn = outsideName(new URL(request.url).searchParams.get('rsn') ?? '');
-  if (!rsn) return NextResponse.json({ kind: 'none' });
+  const params = new URL(request.url).searchParams;
+  const rsn = outsideName(params.get('rsn') ?? '');
+  const asked = params.get('type');
+  const type = isSearchType(asked) ? asked : null;
+  const table = type ? SEARCH_TYPE_TABLE[type] : null;
+  // Nothing ranks that type one by one: don't spend a lookup on it.
+  if (!rsn || table === undefined) return NextResponse.json({ kind: 'none' });
   if (!(await rateLimitByKey('hiscores-search', getClientIp(request), { limit: 30, windowMs: 60_000 })).ok) {
     return NextResponse.json({ kind: 'busy' });
   }
-  const r = await publicHiscoresCard(rsn, { track: async () => {} });
+  const read: typeof publicHiscoresCard = (name, deps) => publicHiscoresCard(name, { ...deps, track: async () => {} });
+  const r = table ? await tableHiscoresCard(rsn, table, read) : type ? await read(rsn) : await anyHiscoresCard(rsn, read);
   if (r.kind !== 'card') return NextResponse.json({ kind: r.kind === 'busy' ? 'busy' : 'none' });
   const { totalLevel, combatLevel, overallXp } = r.card;
-  return NextResponse.json({ kind: 'found', player: { rsn: r.card.rsn, totalLevel, combatLevel, overallXp } });
+  const on = r.card.statsFrom?.label ?? (type && type !== 'main' ? SEARCH_TYPE_LABEL[type] : null);
+  return NextResponse.json({ kind: 'found', player: { rsn: r.card.rsn, totalLevel, combatLevel, overallXp, on, type } });
 }

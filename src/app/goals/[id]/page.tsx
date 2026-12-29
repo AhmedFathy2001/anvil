@@ -3,13 +3,13 @@ import ClanLink from '@/components/ClanLink';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { verifyUser } from '@/lib/auth';
-import { isPlatformStaff } from '@/lib/analytics';
 import { isApexHost } from '@/lib/apexHost';
 import { BOSSES, CA_TIERS, SKILLS } from '@/lib/constants';
 import { clogPageNames } from '@/lib/clogDataset';
-import { goalBoard } from '@/lib/goalBoards';
+import { goalViewer, goalBoard } from '@/lib/goalBoards';
 import { goalBoardPage, type GoalBoardPage, type GoalStream } from '@/lib/goalBoardView';
-import { mayManageGoals } from '@/lib/goalBoardRules';
+import { mayListBoard, mayManageGoals } from '@/lib/goalBoardRules';
+import { isBoardListed } from '@/lib/goalListing';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import BoardTools from './BoardTools';
 import GoalGrid from './GoalGrid';
@@ -48,12 +48,9 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
   if (!page) notFound();
 
   const session = await verifyUser();
-  const owner =
-    !!session &&
-    mayManageGoals(
-      { playerId: session.playerId ?? null, isPlatformStaff: await isPlatformStaff(session.userId) },
-      { accountPlayerId: page.accountPlayerId, claimedAt: page.claimed ? 'yes' : null },
-    );
+  const viewer = session ? await goalViewer(session) : null;
+  const facts = { accountPlayerId: page.accountPlayerId, claimedAt: page.claimed ? 'yes' : null };
+  const owner = mayManageGoals(viewer, facts);
   // A helper the owner let in (lib/goalHelpers): runs the board, minus deleting it and its switches.
   const helper = !owner && !!session && (await isGoalHelper(page.eventId, session.userId));
   const manager = owner || helper;
@@ -79,6 +76,9 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
   const showAside = showChat || !!pickGoal || viewers.callers.length > 0;
   const parent = (host ?? '').split(':')[0];
   const endDate = canEdit ? (await goalBoard(page.eventId))?.event.endDate ?? null : null;
+  // The "Show on Anvil" switch: for whoever may turn it on, and for staff while it is on (to take it down).
+  const isListed = canEdit && owner && !versus && !page.waiting ? await isBoardListed(page.eventId) : null;
+  const listed = isListed === null || (!isListed && !mayListBoard(true, viewer, facts)) ? null : isListed;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
@@ -158,6 +158,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               role={owner ? 'owner' : 'helper'}
               rsn={page.rsn}
               streams={page.streams}
+              listed={listed}
             />
           )}
         </div>

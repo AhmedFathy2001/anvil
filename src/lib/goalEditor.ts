@@ -12,25 +12,39 @@ import { creditStatTilesForTeam } from '@/lib/statTileCredit';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { completions, eventParticipants, events, teams, tiles } from '@/db/schema';
-import { isPlatformStaff } from '@/lib/analytics';
-import { goalBoard, mayManageCharacterGoals } from '@/lib/goalBoards';
-import { MAX_GOALS_PER_BOARD } from '@/lib/goalBoardRules';
+import { accounts, completions, eventParticipants, events, teams, tiles } from '@/db/schema';
+import { goalBoard, goalViewer } from '@/lib/goalBoards';
+import { logStaffAccess } from '@/lib/staffAccess';
+import { mayManageGoals, MAX_GOALS_PER_BOARD, type GoalOwnerFacts } from '@/lib/goalBoardRules';
 
-/** `role`: the owner (or platform staff), or a helper the owner let in (lib/goalHelpers). */
-export type EditableBoard = NonNullable<Awaited<ReturnType<typeof goalBoard>>> & { sides: number; role: 'owner' | 'helper' };
+/**
+ * `role`: the owner (or platform staff), or a helper the owner let in (lib/goalHelpers). `byStaff`: they
+ * run it as platform staff, not as its owner, so what they change is written down (noteStaffEdit).
+ */
+export type EditableBoard = NonNullable<Awaited<ReturnType<typeof goalBoard>>> & { sides: number; role: 'owner' | 'helper'; byStaff: boolean; userId: number; rsn: string; facts: GoalOwnerFacts; viewer: { playerId: number | null; isPlatformStaff: boolean } };
 
 /** The board when this session may edit it, else null. */
 export async function editableGoalBoard(eventId: number, session: { userId: number; playerId?: number | null } | null): Promise<EditableBoard | null> {
   if (!session) return null;
   const board = await goalBoard(eventId);
   if (!board) return null;
-  const viewer = { playerId: session.playerId ?? null, isPlatformStaff: await isPlatformStaff(session.userId) };
-  const role = (await mayManageCharacterGoals(board.accountId, viewer)) ? 'owner' : (await isGoalHelper(eventId, session.userId)) ? 'helper' : null;
+  // clan-scope: global -- the board's own character.
+  const account = await db.query.accounts.findFirst({ where: eq(accounts.id, board.accountId), columns: { rsn: true, playerId: true, claimedAt: true } });
+  if (!account) return null;
+  const viewer = await goalViewer(session);
+  const facts = { accountPlayerId: account.playerId, claimedAt: account.claimedAt };
+  const role = mayManageGoals(viewer, facts) ? 'owner' : (await isGoalHelper(eventId, session.userId)) ? 'helper' : null;
   if (!role) return null;
   // clan-scope: global -- the board just resolved.
   const sides = await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, eventId));
-  return { ...board, sides: sides.length, role };
+  const byStaff = role === 'owner' && !mayManageGoals({ ...viewer, isPlatformStaff: false }, facts);
+  return { ...board, sides: sides.length, role, byStaff, userId: session.userId, rsn: account.rsn, facts, viewer };
+}
+
+/** Write down a change platform staff made to somebody's board (/staff/audit). Nothing for the owner's own. */
+export async function noteStaffEdit(board: EditableBoard, what: string): Promise<void> {
+  if (!board.byStaff) return;
+  await logStaffAccess(board.userId, { kind: 'goal_board_edit', clanId: board.event.clanId, term: `${board.rsn}, ${board.event.name}: ${what}` });
 }
 
 /** A started head-to-head race keeps the goals both sides agreed to. */

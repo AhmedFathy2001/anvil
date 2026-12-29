@@ -21,3 +21,7 @@ export function dates(start: string | null, end: string | null): string {
   if (!a) return 'No start date';
   return b ? `${a} to ${b}` : `From ${a}`;
 }
+
+/** Ready-made reasons for stepping into a clan (ManageAsStaff); the clan's owner reads the one picked. */
+export const MANAGE_REASONS = ['Helping the clan run this event', 'Fixing a problem with this event', 'Checking a report about this event'];
+export const CREATE_REASONS = ['Setting up an event for the clan', 'Testing an event for the clan'];
