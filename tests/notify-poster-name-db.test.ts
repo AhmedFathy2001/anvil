@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
-import { clanHeaders } from './helpers/clanHeader.ts';
+import { callRoute } from './helpers/routeCall.ts';
 
 const DB = useTestDatabase('notify-poster-name');
 let pool: Awaited<ReturnType<typeof loadDb>>['pool'];
@@ -48,20 +48,14 @@ after(async () => {
 });
 
 const post = (body: Record<string, unknown>) =>
-  POST(
-    new Request('https://example.test/api/plugin/notify', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer tok-poster', 'X-RSN': 'Realme', ...clanHeaders('home'), 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    }),
-  );
+  callRoute(POST as never, { slug: 'home', headers: { Authorization: 'Bearer tok-poster', 'X-RSN': 'Realme' }, body });
 
 const lastEmbed = () => (sent.at(-1)?.embeds as { author?: { name?: string }; description?: string }[] | undefined)?.[0];
 
 test('a site-built drop post ignores the body rsn and names the token’s character', async () => {
   sent.length = 0;
   const res = await post({ channel: 'rareDrops', kind: 'drop', facts: { rsn: 'Zezima', items: [{ name: 'Twisted bow', qty: 1, value: 1_000_000_000 }], source: 'Chambers of Xeric' } });
-  assert.ok(res.status < 300, `status ${res.status} ${await res.clone().text()}`);
+  assert.ok(res.status < 300, `status ${res.status} ${JSON.stringify(res.json)}`);
   assert.equal(sent.length, 1, 'posted to the personal webhook');
   const e = lastEmbed();
   assert.equal(e?.author?.name, 'Realme');

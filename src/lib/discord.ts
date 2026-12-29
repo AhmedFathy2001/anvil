@@ -9,6 +9,7 @@ import { routeEventPost, scrubHiddenTileNames, stepPostText, stepProgressKey, ta
 import { claimWindow } from '@/lib/crossProcess';
 import { safeError } from '@/lib/webhookRedact';
 import { blockedWebhookIds, hasBlockedWebhook } from '@/lib/sharedWebhooks';
+import { noteDeadWebhook, refusedForGood, saysWebhookGone } from '@/lib/deadWebhooks';
 import {
   ActivityMeter,
   WebhookPoolState,
@@ -212,7 +213,10 @@ async function webhookFetch(url: string, init: RequestInit): Promise<Response> {
   // filters these out first; this is the backstop for every other exit (tests, edits, deletes).
   if (await hasBlockedWebhook(url)) return new Response('webhook blocked by Anvil staff', { status: 403 });
   // Refused unless it's a Discord webhook (or one of its /messages/<id>), and never follows a redirect.
-  return (await fetchDiscordWebhook(url, init, { subpaths: true })) ?? new Response('not a Discord webhook', { status: 400 });
+  const res = (await fetchDiscordWebhook(url, init, { subpaths: true })) ?? new Response('not a Discord webhook', { status: 400 });
+  // Deleted in Discord: remembered, so the clan's dashboard can say so (lib/deadWebhooks).
+  if (await saysWebhookGone(res)) await noteDeadWebhook(url);
+  return res;
 }
 
 /** A single URL, or a pool. A lone URL that was last seen in a pool fails over to that pool. */
@@ -271,7 +275,12 @@ export function jsonInit(payload: DiscordWebhookPayload): () => RequestInit {
 }
 
 // Post to a webhook (or a pool of them) with Discord's 429 handling. Returns true on a 2xx.
-async function sendToWebhook(target: WebhookTarget, payload: DiscordWebhookPayload, clanId?: number): Promise<boolean> {
+async function sendToWebhook(
+  target: WebhookTarget,
+  payload: DiscordWebhookPayload,
+  clanId?: number,
+  onRefusedForGood?: () => void,
+): Promise<boolean> {
   // The clan's chosen name and icon (Anvil's by default, which sets nothing).
   if (clanId != null) payload = { ...(await webhookIdentity(clanId)), ...payload };
   // A board post that may need editing later (lib/discordPosts): ask Discord for the message back,
@@ -279,6 +288,7 @@ async function sendToWebhook(target: WebhookTarget, payload: DiscordWebhookPaylo
   const ref = currentPostRef();
   try {
     const result = await deliverWebhook(target, jsonInit(payload), { wait: !!ref, withComponents: !!payload.components?.length });
+    if (result.blocked || (!result.ok && refusedForGood(result.status))) onRefusedForGood?.();
     if (!result.ok && result.response && result.status !== 429) {
       const text = await result.response.text().catch(() => '');
       log.warn('discord.webhook-fail', { status: result.status, body: text.slice(0, 200) });
@@ -317,9 +327,11 @@ export async function forwardPluginNotification(
      * keeps a link to the drop's screenshot (lib/clanSplitsDb).
      */
     onPosted?: (message: PostedWebhookMessage) => void;
+    /** Called when sending it again would be refused again (lib/deadWebhooks refusedForGood). */
+    onRefusedForGood?: () => void;
   },
 ): Promise<boolean> {
-  const { content, embed, attachment, clanId, onPosted } = payload;
+  const { content, embed, attachment, clanId, onPosted, onRefusedForGood } = payload;
   const embeds = embed ? [embed as unknown as DiscordEmbed] : undefined;
   // content/embed are plugin-supplied and reach here from anyone holding a plugin token, so neutralize
   // mentions: these clan notifications never legitimately ping, and without this a tampered plugin
@@ -327,7 +339,7 @@ export async function forwardPluginNotification(
   const allowed_mentions: DiscordWebhookPayload['allowed_mentions'] = { parse: [] };
 
   if (!attachment) {
-    return sendToWebhook(webhookUrl, { content: content || undefined, embeds, allowed_mentions }, clanId);
+    return sendToWebhook(webhookUrl, { content: content || undefined, embeds, allowed_mentions }, clanId, onRefusedForGood);
   }
 
   // Multipart upload so the file rides along; Discord renders an image inline via the embed's
@@ -350,6 +362,7 @@ export async function forwardPluginNotification(
       },
       onPosted ? { wait: true } : undefined,
     );
+    if (result.blocked || (!result.ok && refusedForGood(result.status))) onRefusedForGood?.();
     if (!result.ok && result.response) {
       const text = await result.response.text().catch(() => '');
       log.warn('discord.plugin-notify-fail', { status: result.status, body: text.slice(0, 200) });

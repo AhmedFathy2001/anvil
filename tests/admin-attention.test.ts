@@ -569,6 +569,14 @@ test('a webhook staff blocked is a critical, unsnoozable card naming where it is
   assert.match(item.detail, /discord_webhook_bingo/);
 });
 
+test('a deleted webhook is a critical, unsnoozable card naming the channels', () => {
+  assert.equal(attentionQueue(facts({ deadWebhooks: [] })).some((i) => i.key === 'dead-webhooks'), false);
+  const item = attentionQueue(facts({ deadWebhooks: ['Rare drops'] })).find((i) => i.key === 'dead-webhooks');
+  assert.equal(item?.severity, 'critical');
+  assert.equal(item?.snoozable, false);
+  assert.match(item!.detail, /Affected: Rare drops\./);
+});
+
 test('a running board that is short of tiles is not said to be "opening"', () => {
   const q = attentionQueue(facts({ events: [board({ tileCount: 20, status: 'running', startDate: inDays(-3) })] }));
   const tiles = q.find((i) => i.key === 'tiles-1');

@@ -553,6 +553,7 @@ export async function POST(request: Request) {
     unstarred?.author && member ? await boostedClanIdsForAccount(member.accountId).catch(() => new Set<number>()) : new Set<number>();
 
   let anyOk = false;
+  let refusedForGood = 0;
   for (const [url, clanId] of urls) {
     const embedHere = clanId != null && boosted.has(clanId) ? withBoosterAuthor(unstarred!, apexOrigin()) : outEmbed;
     const post = markAsGuest.has(url) ? markGuestPost(embedHere, outContent) : { embed: embedHere, content: outContent };
@@ -561,6 +562,7 @@ export async function POST(request: Request) {
       embed: post.embed ?? null,
       attachment: image,
       clanId,
+      onRefusedForGood: () => void refusedForGood++,
       // The addressed clan's own channel: its message is the split's proof (above).
       onPosted:
         wantsSplitProof && clanId === clan.id && !splitProof
@@ -578,8 +580,13 @@ export async function POST(request: Request) {
       addressedClanId: clan.id,
       channel,
       destinations: urls.size,
+      refusedForGood,
     });
-    return NextResponse.json({ ok: false, error: 'Discord refused every destination' }, { status: 502 });
+    // A 5xx makes the plugin keep the post and resend it for a day, holding back everything queued
+    // behind it. Right while Discord is down; pointless for a deleted webhook. So when every
+    // destination refused for good it gets a 200 that says so, and lets the post go.
+    const retry = refusedForGood < urls.size;
+    return NextResponse.json({ ok: false, error: 'Discord refused every destination' }, { status: retry ? 502 : 200 });
   }
   return NextResponse.json({ ok: true });
 }

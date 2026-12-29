@@ -52,7 +52,9 @@ export async function callRoute<P>(
     headers: HeadersAdapter.seal(headers),
     cookies: RequestCookiesAdapter.seal(new RequestCookies(cookieHeaders)),
   };
-  const res = await workAsyncStorage.run({ route: '/test' } as never, () =>
+  // Work a route leaves for after its answer (next/server `after`) isn't run here, only accepted.
+  const afterContext = { after: () => {} };
+  const res = await workAsyncStorage.run({ route: '/test', afterContext } as never, () =>
     workUnitAsyncStorage.run(store as never, () => handler(request, { params: Promise.resolve(opts.params ?? ({} as P)) })),
   );
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
