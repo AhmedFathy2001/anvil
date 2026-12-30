@@ -30,6 +30,8 @@ const RULES: ReadonlySet<string> = new Set<keyof EventRules>([
   ...RACE_RULES,
 ]);
 
+const DATES = ['startDate', 'endDate', 'tilesRevealAt', 'signupOpensAt', 'signupDeadline', 'captainSelectionDeadline'] as const;
+
 export interface SettingsTarget {
   startDate: string | null;
   endDate: string | null;
@@ -56,6 +58,13 @@ export function settingsChangeFor(raw: unknown, event: SettingsTarget, nowMs: nu
 
   const at = (v: unknown) => (typeof v === 'string' ? parseStamp(v) : null);
   const past = (v: unknown) => (at(v) ?? Infinity) <= nowMs;
+  // What is saved is the very instant checked below: a date this can't read is refused, never passed on.
+  for (const key of DATES) {
+    if (!(key in body) || body[key] === null) continue;
+    const ms = at(body[key]);
+    if (ms === null) return no('That date is not valid.');
+    body[key] = new Date(ms).toISOString();
+  }
   for (const key of ['startDate', 'endDate'] as const) {
     if (key in body && at(body[key]) === at(event[key]) && (body[key] === null) === (event[key] === null)) delete body[key];
   }

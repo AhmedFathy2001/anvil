@@ -42,6 +42,18 @@ test('money, co-hosts, the type, and starting or ending it stay with an admin', 
   assert.deepEqual(forced, { ok: true, body: { name: 'x' } });
 });
 
+test('a date is saved as the instant that was checked, and one that cannot be read is refused', () => {
+  for (const key of ['startDate', 'endDate', 'tilesRevealAt', 'signupOpensAt', 'signupDeadline', 'captainSelectionDeadline']) {
+    for (const bad of ['Tue, 05 Jan 2027 12:00:00 GMT', 'soon', '', 0, 1767960000000, true, ['2027-01-05'], {}]) {
+      assert.equal(ok({ [key]: bad }), false, `${key} ${JSON.stringify(bad)}`);
+    }
+  }
+  assert.deepEqual(settingsChangeFor({ startDate: '2027-02-02T14:00:00+02:00' }, before, NOW), { ok: true, body: { startDate: '2027-02-02T12:00:00.000Z' } });
+  // Loosely written but readable: judged, then saved, as an exact time.
+  assert.deepEqual(settingsChangeFor({ signupOpensAt: 'Jan 5 2027' }, before, NOW), { ok: true, body: { signupOpensAt: '2027-01-05T00:00:00.000Z' } });
+  for (const past of ['2027-01-10T13:30:00+02:00', 'Jan 5 2027', '1/5/2027']) for (const key of ['startDate', 'endDate']) assert.equal(ok({ [key]: past }), false, `${key} ${past}`);
+});
+
 test('a running event keeps its start and its tiles showing; the end can still move', () => {
   assert.equal(ok({ startDate: '2027-01-12T12:00:00.000Z' }, running), false);
   assert.equal(ok({ startDate: null }, running), false);
