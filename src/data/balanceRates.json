@@ -68,6 +68,8 @@
     "the hueycoatl": { "killSeconds": [212, 327, 514], "floor": "mid" },
     "royal titans": { "killSeconds": [100, 180, 300], "floor": "anyone" },
     "the royal titans": { "killSeconds": [100, 180, 300], "floor": "anyone" },
+    "branda the fire queen": { "killSeconds": [100, 180, 300], "floor": "anyone" },
+    "eldric the ice king": { "killSeconds": [100, 180, 300], "floor": "anyone" },
     "yama": { "killSeconds": [240, 400, 600], "floor": "high" },
     "doom of mokhaiotl": { "killSeconds": [180, 360, 600], "floor": "elite" },
     "maggot king": { "killSeconds": [138, 200, 300], "floor": "high" },

@@ -23,7 +23,7 @@ const BARROWS = [
   ...['helm', 'platebody', 'chainskirt', 'warspear'].map((p) => `Guthan's ${p}`), ...['coif', 'leathertop', 'leatherskirt', 'crossbow'].map((p) => `Karil's ${p}`),
   ...['helm', 'platebody', 'platelegs', 'hammers'].map((p) => `Torag's ${p}`), ...['helm', 'brassard', 'plateskirt', 'flail'].map((p) => `Verac's ${p}`),
 ];
-const MOONS = [
+export const MOONS = [
   ...['Blood', 'Blue', 'Eclipse'].flatMap((m) => ['helm', 'chestplate', 'tassets'].map((p) => `${m} moon ${p}`)), 'Dual macuahuitl', 'Blue moon spear', 'Eclipse atlatl',
 ];
 
@@ -127,6 +127,7 @@ export const GATED_BOSSES = new Set(['hespori', 'mimic', 'skotizo', 'obor', 'bry
 const CHEST_OF: [RegExp, string][] = [
   [/^chest \(barrows\)/i, 'barrows'], [/^lunar chest/i, 'lunarChests'], [/^reward chest \(the gauntlet\)/i, 'corruptedGauntlet'],
   [/^rewards chest \(fortis colosseum\)/i, 'solHeredit'], [/^reward cart/i, 'wintertodt'], [/^reward pool/i, 'tempoross'], [/^unsired/i, 'abyssalSire'],
+  [/^(branda the fire queen|eldric the ice king)/i, 'royalTitans'],
 ];
 /** Log slots nobody would call an achievement. */
 const DULL = /teleport|page$|shards$|splinters|^dossier$|^catalytic talisman$/i;
@@ -361,6 +362,10 @@ function ideaTasks(base: readonly PoolTask[], sourceOf: ReturnType<typeof quicke
   return out;
 }
 
+/** The drop tiles that ask for some of these items and nothing else: beside `self` they would pay twice. */
+export const coveredBy = (pool: readonly PoolTask[], self: { id: string } | null, ids: ReadonlySet<number | null | undefined>): string[] =>
+  pool.filter((t) => t.kind === 'drop' && t.id !== self?.id && t.row.items?.length && t.row.items.every((it) => ids.has(it.id))).map((t) => t.id);
+
 /** The shortest and longest drop worth being a tile, in average hours. A picked one may be a megarare. */
 const DROP_HOURS = { min: 0.4, max: 150, starMax: 1500 };
 
@@ -405,7 +410,10 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
       row: d.id === 'feat:awakened-set' ? { ...d.row, effortConfig: { expectedHours: Math.round(hours * 10) / 10 } } : d.row,
     });
   });
-  return [...out, ...ideaTasks(out, sourceOf, opts)];
+  const all = [...out, ...ideaTasks(out, sourceOf, opts)];
+  // A build keeps every tile that asks for nothing but its pieces off the same board.
+  const builds = new Set(IDEAS.filter((d) => d.build).map((d) => `idea:${d.id}`));
+  return all.map((t) => (builds.has(t.id) ? { ...t, covers: coveredBy(all, t, new Set(t.row.items!.map((i) => i.id))) } : t));
 }
 
 /** What a tile tracks beyond items and hiscores: the raids it names, or "any elite diary". */
