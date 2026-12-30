@@ -142,7 +142,7 @@ export async function eventBoardSummary(event: {
 }): Promise<{ tileCount: number; openTileCount: number; totalPoints: number }> {
   const rules = parseEventRules(event.rules);
   const allRows = await db
-    .select({ id: tiles.id, parentTileId: tiles.parentTileId, easeLevel: tiles.easeLevel, tileType: tiles.tileType, comboRule: tiles.comboRule, points: tiles.points, optional: tiles.optional, revealedAt: tiles.revealedAt, revealAt: tiles.revealAt, closedAt: tiles.closedAt, mission: tiles.mission })
+    .select({ id: tiles.id, parentTileId: tiles.parentTileId, easeLevel: tiles.easeLevel, tileType: tiles.tileType, comboRule: tiles.comboRule, points: tiles.points, tier: tiles.tier, optional: tiles.optional, revealedAt: tiles.revealedAt, revealAt: tiles.revealAt, closedAt: tiles.closedAt, mission: tiles.mission })
     .from(tiles)
     .where(eventScoringTiles(event.id));
   // Board cells only — a combo's parts (lib/combo) aren't tiles on the board. They are read for the

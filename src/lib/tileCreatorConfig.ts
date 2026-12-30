@@ -499,6 +499,8 @@ export interface TileDraft {
   /** What the tile tracks: kind fields only (anything not named is cleared on save). */
   config: Partial<TileConfig>;
   points: number | null;
+  /** The tile's own tier (a band key); absent = from its points. */
+  tier?: string | null;
   trackingMode: 'team' | 'individual';
   category?: string | null;
   description?: string | null;
@@ -586,6 +588,8 @@ export function comboPartFields(part: ComboPartConfig): Record<string, unknown> 
     ...kind,
     // A part's share in a 'mix' combo (lib/combo); absent = 1.
     ...(comboWeight != null ? { comboWeight } : {}),
+    // What the piece pays, in a combo that scores each piece.
+    ...(part.points ? { points: part.points } : {}),
     trackingMode: supportsTrackingMode(config) && trackingMode === 'individual' ? 'individual' : 'team',
   };
 }
@@ -598,6 +602,7 @@ export function draftPayload(draft: TileDraft, tileId: number, baseUpdatedAt: st
     label: draft.label.trim() || undefined,
     description: draft.description ?? null,
     points: draft.points != null ? Math.max(0, Math.round(draft.points)) : 1,
+    tier: draft.tier ?? null,
     category: draft.category?.trim() || null,
     ...draftKindFields(draft.config),
     trackingMode: supportsTrackingMode(draft.config) ? draft.trackingMode : 'team',
@@ -614,6 +619,7 @@ export function draftToTileConfig(base: TileConfig, draft: TileDraft): TileConfi
     requiredAmount: draft.config.requiredAmount ?? kind.requiredAmount ?? null,
     label: draft.label.trim() || base.label,
     points: draft.points ?? base.points,
+    tier: draft.tier ?? base.tier ?? null,
     trackingMode: draft.trackingMode,
     category: draft.category ?? base.category,
     description: draft.description ?? base.description,
@@ -627,6 +633,7 @@ export function draftToCsvRow(draft: TileDraft): TileCsvRow {
     label: draft.label.trim(),
     tileType: (c.tileType as string) ?? 'standard',
     points: draft.points ?? null,
+    ...(draft.tier ? { tier: draft.tier } : {}),
     category: draft.category ?? null,
     description: draft.description ?? null,
     requiredAmount: (c.requiredAmount as number | null) ?? null,
@@ -647,7 +654,7 @@ export function draftToCsvRow(draft: TileDraft): TileCsvRow {
     row.comboRule = (c.comboRule as ComboRule | null) ?? { mode: 'any' };
     row.parts = draft.config.parts.map((p) => {
       const { id: _id, label, trackingMode: _tm, comboWeight, ...config } = p;
-      const partRow = draftToCsvRow({ label, config, points: null, trackingMode: 'team' });
+      const partRow = draftToCsvRow({ label, config, points: p.points || null, trackingMode: 'team' });
       return comboWeight != null ? { ...partRow, comboWeight } : partRow;
     });
     return row;

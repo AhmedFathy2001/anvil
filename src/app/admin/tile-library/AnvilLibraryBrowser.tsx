@@ -6,7 +6,7 @@ import { useDialog } from '@/components/Confirm';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import AnvilTaskEditor, { type AnvilTaskDraft } from '@/components/AnvilTaskEditor';
-import { tileTierKey, type TierBand } from '@/lib/tileFilter';
+import { tierOr, type TierBand } from '@/lib/tileFilter';
 import { TILE_KIND_BADGES, tileKindFilterKey, type TileKindLike } from '@/lib/tileKinds';
 import type { AnvilTask } from '@/lib/libraryTasks';
 import type { TaskOffer } from '@/lib/libraryTasks';
@@ -73,7 +73,7 @@ export default function AnvilLibraryBrowser({ tierBands, onImported }: { tierBan
     return (rows ?? []).filter((t) => {
       if (hideImported && t.imported) return false;
       if (category && t.category !== category) return false;
-      if (tier && tileTierKey(t.points, tierBands) !== tier) return false;
+      if (tier && tierOr(t.config.tier, t.points, tierBands) !== tier) return false;
       if (kind && kindOf(t) !== kind) return false;
       const hay = `${t.label} ${t.category ?? ''} ${t.description ?? ''}`.toLowerCase();
       return words.every((w) => hay.includes(w));
@@ -261,7 +261,7 @@ export default function AnvilLibraryBrowser({ tierBands, onImported }: { tierBan
       ) : (
         <ul className="divide-y divide-card-border/60 rounded-xl border border-card-border bg-card-bg">
           {visible.slice(0, limit).map((t) => {
-            const tierKey = tileTierKey(t.points, tierBands);
+            const tierKey = tierOr(t.config.tier, t.points, tierBands);
             const tierLabel = tierBands.find((b) => b.key === tierKey)?.label;
             const badge = TILE_KIND_BADGES[kindOf(t)];
             return (

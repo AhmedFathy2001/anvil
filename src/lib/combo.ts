@@ -162,6 +162,9 @@ export function serializeComboRule(rule: ComboRule): string {
   return JSON.stringify({ ...(rule.mode === 'nOf' ? { mode: 'nOf', n: rule.n } : { mode: rule.mode }), ...listOf(rule.list), ...piecesOf(rule.pieces) });
 }
 
+/** The bonus suggested for a full set: a quarter of what its pieces pay, in round numbers. */
+export const setBonusFor = (sum: number) => Math.max(5, Math.round((sum * 0.25) / 5) * 5);
+
 /** A combo set to "Score each piece" (see ComboRule.pieces). Only means anything on a points board. */
 export function scoresPieces(t: { tileType?: string | null; comboRule?: unknown }): boolean {
   return isComboTile(t) && parseComboRule(t.comboRule).pieces === true;

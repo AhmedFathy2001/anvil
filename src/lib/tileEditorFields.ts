@@ -188,6 +188,8 @@ export interface EditorFields {
   comboRule: ComboRule;
   comboParts: ComboPartDraft[];
   points: string;
+  /** The tile's own tier, '' = from its points. */
+  tier: string;
   iconUrl: string | null;
   category: string;
   effortSkillRating: string;
@@ -297,6 +299,7 @@ export function fieldsFromTile(given: TileConfig, opts: LoadOptions = {}): { fie
     comboRule: initial.comboRule ?? { mode: 'any' },
     comboParts: draftsFromParts(initial.parts),
     points: initial.points != null ? initial.points.toString() : '1',
+    tier: initial.tier ?? '',
     iconUrl: initial.icon ?? null,
     category: initial.category || '',
     effortSkillRating: effort?.skillRating != null ? String(effort.skillRating) : '',
@@ -567,6 +570,7 @@ export function buildTilePayload(f: EditorFields, ctx: PayloadContext = {}): Rec
     lottery: f.lottery,
     autoTrackDisabled: f.autoTrackDisabled,
     points: f.points ? Math.max(0, parseInt(f.points, 10) || 0) : 1,
+    ...(ctx.asPart ? {} : { tier: f.tier || null }),
     effortConfig: {
       ...(f.effortSkillRating ? { skillRating: Number(f.effortSkillRating) } : {}),
       ...(f.effortExpectedHours ? { expectedHours: Number(f.effortExpectedHours) } : {}),
@@ -813,7 +817,7 @@ export function buildTilePayload(f: EditorFields, ctx: PayloadContext = {}): Rec
 
 /** What a tile is called, scored and filed under: kept when its kind changes. Everything else goes. */
 const KEPT_ON_SWITCH = [
-  'label', 'description', 'optional', 'lottery', 'autoTrackDisabled', 'points', 'iconUrl', 'category',
+  'label', 'description', 'optional', 'lottery', 'autoTrackDisabled', 'points', 'tier', 'iconUrl', 'category',
   'effortSkillRating', 'effortExpectedHours', 'effortRaidMode', 'effortLockPoints', 'effortUniqueDenominator', 'effortCompletionMinutes', 'effortRaidLevel',
   'mission', 'missionLockout', 'missionFirstBonus', 'missionDecayMode', 'missionDecayTargetPct', 'missionDecayHours', 'missionExpiryHours', 'missionShowLocked', 'missionReward',
 ] as const satisfies readonly (keyof EditorFields)[];

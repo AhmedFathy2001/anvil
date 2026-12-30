@@ -64,7 +64,7 @@ import ClogTileFields from '@/components/ClogTileFields';
 import SmartTip from '@/components/SmartTip';
 import { itemPoolTitle, listNames } from '@/lib/tileNames';
 import { clogTileTitle } from '@/lib/clogTileWords';
-import { MAX_COMBO_PARTS, MIN_COMBO_PARTS, comboLabel, parseComboRule } from '@/lib/combo';
+import { MAX_COMBO_PARTS, MIN_COMBO_PARTS, comboLabel, parseComboRule, setBonusFor } from '@/lib/combo';
 import { listKillKey, readListTile } from '@/lib/listTile';
 import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileCaps';
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
@@ -665,6 +665,7 @@ export default function TileTrackingConfig(props: Props) {
         label: ownLabel ?? applied.config.label ?? props.initial.label,
         // Points only matter on a points board; a classic grid keeps every tile at its own value.
         points: props.pointsMode ? applied.config.points ?? props.initial.points : props.initial.points,
+        tier: applied.config.tier ?? props.initial.tier,
         category: applied.config.category ?? props.initial.category,
       }
     : props.initial;
@@ -751,6 +752,7 @@ function TileTrackingEditor({
     comboRule,
     comboParts,
     points,
+    tier,
     iconUrl,
     category,
     effortSkillRating,
@@ -829,6 +831,7 @@ function TileTrackingEditor({
   const setComboRule = field.comboRule;
   const setComboParts = field.comboParts;
   const setPoints = field.points;
+  const setTier = field.tier;
   const setIconUrl = field.iconUrl;
   const setCategory = field.category;
   const setEffortSkillRating = field.effortSkillRating;
@@ -1686,6 +1689,7 @@ function TileTrackingEditor({
           trackedItemIds: updated.trackedItemIds ? JSON.parse(updated.trackedItemIds) : null,
           itemRequirements: updated.itemRequirements ? JSON.parse(updated.itemRequirements) : null,
           points: updated.points ?? 1,
+          tier: updated.tier ?? null,
           effortConfig: parseTileEffortConfig(updated.effortConfig),
           category: updated.category ?? null,
           sourceNpcs: updated.sourceNpcs ? JSON.parse(updated.sourceNpcs) : null,
@@ -1863,34 +1867,50 @@ function TileTrackingEditor({
 
     </>
   );
+  /** How hard it is, apart from what it pays. `auto` = the points it is read from when none is picked. */
+  const tierSelect = (auto: number) => (
+    <Select
+      className="min-w-0 flex-1 basis-36"
+      ariaLabel="Tier"
+      value={bands.some((b) => b.key === tier) ? tier : ''}
+      onChange={setTier}
+      options={[
+        { value: '', label: `From its points (${bands.find((b) => b.key === tileTierKey(auto, bands))?.label ?? 'none'})` },
+        ...bands.map((b, i) => ({ value: b.key, label: b.label, dot: tierColor(i, bands.length) })),
+      ]}
+    />
+  );
   const pointsBlock = (
     <>
-      {/* Point value (points events only) — picked by difficulty tier, with the raw number
-          alongside for fine-tuning. Choosing a tier sets the band's floor; typing a number
-          snaps the tier picker to whichever band it falls in. */}
+      {/* Points events only: what the tile pays, and how hard it is. Neither changes the other. */}
       {pointsMode && !asPart && isCombo && comboRule.pieces === true && (() => {
         // "Score each piece" (lib/combo ComboRule.pieces): the tile's own points are the set bonus,
-        // and its tier is read from the whole set (pieces + bonus), like the board's tier bonuses.
+        // and with no tier of its own it is read from the whole set (pieces + bonus).
         const bonus = Math.max(0, parseInt(points, 10) || 0);
         const whole = bonus + comboParts.reduce((sum, p) => sum + Math.max(0, p.points ?? 0), 0);
-        const tier = bands.find((b) => b.key === tileTierKey(whole, bands));
+        const sum = whole - bonus;
         return (
           <div>
-            <label className="block text-xs text-text-muted mb-1">
-              Set bonus <span className="text-text-muted/60">(paid when the set is done)</span>
-            </label>
-            <Input
-              type="number"
-              value={points}
-              onChange={(e) => setPoints(e.target.value)}
-              min="0"
-              placeholder="0"
-              className="w-24"
-              aria-label="Set bonus"
-            />
+            <span className="mb-1 block text-xs text-text-muted">Tier</span>
+            <div className="flex">{tierSelect(whole)}</div>
+            <div className="mb-1.5 mt-3 flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
+              <Switch checked={points !== '0'} onChange={(on) => setPoints(on ? String(setBonusFor(sum)) : '0')}>
+                Bonus for the full set
+              </Switch>
+              {points !== '0' && (
+                <Input
+                  type="number"
+                  value={points}
+                  onChange={(e) => setPoints(e.target.value)}
+                  min="0"
+                  className="w-24 shrink-0"
+                  aria-label="Set bonus"
+                />
+              )}
+            </div>
             <p className="text-[10px] text-text-muted mt-0.5">
-              Each piece scores its own points (set them on the parts). 0 means no bonus: the set is
-              just the sum of its pieces. The whole set is worth {whole} pts{tier ? `, ${tier.label} tier` : ''}.
+              Each piece pays its own points (set them on the parts){bonus > 0 ? ', and the bonus is paid when the set is done' : ''}.
+              The whole set is worth {whole} points.
             </p>
           </div>
         );
@@ -1898,23 +1918,10 @@ function TileTrackingEditor({
       {pointsMode && !asPart && !(isCombo && comboRule.pieces === true) && (
         <div>
           <label className="block text-xs text-text-muted mb-1">
-            Difficulty &amp; Points <span className="text-text-muted/60">(score awarded on completion)</span>
+            Tier &amp; points
           </label>
           <div className="flex flex-wrap gap-2">
-            <Select
-              className="min-w-0 flex-1 basis-36"
-              ariaLabel="Difficulty tier"
-              value={tileTierKey(parseInt(points, 10) || 0, bands) ?? ''}
-              onChange={(key) => {
-                const band = bands.find((b) => b.key === key);
-                if (band) setPoints(String(Math.max(1, band.min)));
-              }}
-              options={bands.map((b, i) => ({
-                value: b.key,
-                label: `${b.label}, ${b.min}${i < bands.length - 1 ? `–${bands[i + 1].min - 1}` : '+'} pts`,
-                dot: tierColor(i, bands.length),
-              }))}
-            />
+            {tierSelect(parseInt(points, 10) || 0)}
             <Input
               type="number"
               value={points}
@@ -1926,8 +1933,8 @@ function TileTrackingEditor({
             />
           </div>
           <p className="text-[10px] text-text-muted mt-0.5">
-            Tiers are your bands from Rules &amp; scoring — picking one sets its base points. The exact
-            number still decides standings (sum of completed tiles) and can be fine-tuned freely.
+            The tier says how hard it is: filters and tier bonuses use it. The points are what it pays, so
+            a hard tile can pay little.
           </p>
         </div>
       )}

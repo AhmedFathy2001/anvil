@@ -4,6 +4,7 @@ import SettingsCard from './settings/SettingsCard';
 import { useSaveBar } from './settings/SaveBar';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Switch from '@/components/Switch';
 import Input from '@/components/Input';
 import ClanLink from '@/components/ClanLink';
 import { parseEventRules, TIER_BONUS_MAX_POINTS } from '@/lib/eventRules';
@@ -21,8 +22,10 @@ import type { Event } from '@/lib/types';
  */
 export default function TierBonusPanel({ event, tierBands }: { event: Event; tierBands: TierBand[] }) {
   const router = useRouter();
-  const stored = parseEventRules(event.rules).tierBonus ?? {};
   const rules = parseEventRules(event.rules);
+  const storedOn = !rules.tierBonusOff;
+  const stored = rules.tierBonus ?? rules.tierBonusOff ?? {};
+  const [on, setOn] = useState(storedOn);
   const placedOtherwise = !!rules.elimination || !!rules.snakes;
   const bands = [...tierBands].sort((a, b) => a.min - b.min);
   const fromStored = () => Object.fromEntries(bands.map((b) => [b.key, stored[b.key] ? String(stored[b.key]) : '']));
@@ -40,8 +43,8 @@ export default function TierBonusPanel({ event, tierBands }: { event: Event; tie
     return out;
   };
   const storedForBands = Object.fromEntries(bands.filter((b) => stored[b.key]).map((b) => [b.key, stored[b.key]]));
-  const dirty = JSON.stringify(typed()) !== JSON.stringify(storedForBands);
-  const inBar = useSaveBar('tier-bonus', 'Tier bonuses', dirty, () => save(), () => setValues(fromStored()));
+  const dirty = on !== storedOn || JSON.stringify(typed()) !== JSON.stringify(storedForBands);
+  const inBar = useSaveBar('tier-bonus', 'Tier bonuses', dirty, () => save(), () => { setValues(fromStored()); setOn(storedOn); });
 
   async function save(): Promise<boolean> {
     setSaving(true);
@@ -51,8 +54,8 @@ export default function TierBonusPanel({ event, tierBands }: { event: Event; tie
       const res = await clanFetch(`/api/events/${event.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        // null clears the key: no tier bonuses is the default and stores nothing.
-        body: JSON.stringify({ rules: { tierBonus: Object.keys(next).length ? next : null } }),
+        // null clears the key: no tier bonuses is the default and stores nothing. Off keeps the numbers.
+        body: JSON.stringify({ rules: { tierBonus: on && Object.keys(next).length ? next : null, tierBonusOff: !on && Object.keys(next).length ? next : null } }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -86,16 +89,16 @@ export default function TierBonusPanel({ event, tierBands }: { event: Event; tie
         </>
       }
     >
-      <div className="space-y-2">
+      <div className="mb-3">
+        <Switch checked={on} onChange={(v) => { setOn(v); setMsg(null); }}>Pay a bonus for a full tier</Switch>
+        {!on && <p className="mt-1 text-xs text-text-muted">Off: nothing is paid. Your numbers are kept for when you turn it back on.</p>}
+      </div>
+      {on && <div className="space-y-2">
         {bands.map((b, i) => (
           <div key={b.key} className="flex flex-wrap items-center gap-3">
             <span className="flex w-40 min-w-0 items-center gap-2 text-sm text-foreground">
               <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: tierColor(i, bands.length) }} />
               <span className="truncate">{b.label}</span>
-              <span className="text-[11px] text-text-muted">
-                {b.min}
-                {i < bands.length - 1 ? `–${bands[i + 1].min - 1}` : '+'}
-              </span>
             </span>
             <Input
               type="number"
@@ -115,10 +118,9 @@ export default function TierBonusPanel({ event, tierBands }: { event: Event; tie
             </span>
           </div>
         ))}
-      </div>
+      </div>}
       <p className="mt-3 text-[11px] text-text-muted">
-        A tile&apos;s tier comes from its points. A set that scores each piece counts once, in the tier of
-        its whole value. Missions never count toward a tier, and a tier with no tiles never pays.
+        A tile with no tier of its own takes one from its points. A set that scores each piece counts once. Missions never count toward a tier, and a tier with no tiles never pays.
       </p>
 
       {(!inBar || msg) && (

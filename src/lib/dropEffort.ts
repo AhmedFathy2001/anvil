@@ -56,11 +56,31 @@ export function expectedCollectionHours(
   const memo = new Map<string, number>();
   let visited = 0;
 
+  // Which rows belong together, worked out once: asking lib/collectionSets again for every state made
+  // one long set tile take seconds.
+  const { mode, groups } = evaluateCollection(
+    requirements.map((r, index) => ({ ...r, currentAmount: 0, index })),
+    groupMode,
+  );
+  const sets = groups.map((g) => ({ rows: g.items.map((i) => i.index), require: g.require }));
+  const grouped = new Set(sets.flatMap((g) => g.rows));
+  const loose = requirements.map((_, i) => i).filter((i) => !grouped.has(i));
+  const met = (state: number[], i: number) => state[i] >= requirements[i].requiredAmount;
+  const setDone = (state: number[], g: (typeof sets)[number]) => {
+    let n = 0;
+    for (const i of g.rows) if (met(state, i)) n += 1;
+    return n >= g.require;
+  };
   const complete = (state: number[]): boolean =>
-    evaluateCollection(
-      requirements.map((r, i) => ({ ...r, currentAmount: state[i] ?? 0 })),
-      groupMode,
-    ).isComplete;
+    loose.every((i) => met(state, i)) &&
+    (sets.length === 0 || (mode === 'all' ? sets.every((g) => setDone(state, g)) : sets.some((g) => setDone(state, g))));
+  // A set that is done needs nothing more from its other rows, so they count as in: every way of
+  // finishing "one purple from each raid" is then the same state, not one per purple.
+  const settle = (state: number[]) => {
+    if (mode !== 'all') return state;
+    for (const g of sets) if (setDone(state, g)) for (const i of g.rows) state[i] = requirements[i].requiredAmount;
+    return state;
+  };
 
   const solve = (state: number[]): number => {
     if (complete(state)) return 0;
@@ -95,7 +115,7 @@ export function expectedCollectionHours(
         const next = [...state];
         const cap = requirements[outcome.requirement].requiredAmount;
         next[outcome.requirement] = Math.min(cap, next[outcome.requirement] + outcome.quantity);
-        future += (outcome.chance / rateSum) * solve(next);
+        future += (outcome.chance / rateSum) * solve(settle(next));
       }
       best = Math.min(best, action.hours / progressChance + future);
     }

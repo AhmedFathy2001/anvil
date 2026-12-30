@@ -63,7 +63,8 @@ import { authoringModel, unfinishedFormatJob, type AuthoringView } from '@/lib/t
 import { findBoardProblems } from '@/lib/boardMisconfig';
 import { eventAxes, supportsContests, supportsFirstOnly } from '@/lib/eventAxes';
 import { parseTileCsv, tileToCsvRow, tilesToCsvText } from '@/lib/csvTiles';
-import { tileTierKey, tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { tierKeyOf, tileFullPoints } from '@/lib/boardScoring';
 import { clanFetch } from '@/lib/clanFetch';
 import { tilesFrozenByStart } from '@/lib/practiceRules';
 import { downloadFromApi } from '@/lib/downloadFile';
@@ -111,6 +112,7 @@ function tileToTrackingInitial(tile: Tile): TileConfig {
     coopCredit: tile.coopCredit ?? null,
     coopMinMembers: tile.coopMinMembers ?? null,
     points: tile.points ?? 1,
+    tier: tile.tier ?? null,
     effortConfig: parseTileEffortConfig(tile.effortConfig),
     category: tile.category ?? null,
     sourceNpcs: tile.sourceNpcs ? (JSON.parse(tile.sourceNpcs) as string[]) : null,
@@ -851,7 +853,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     return boardOnly.filter((t) => {
       if (kindFilter !== 'all' && tileKindFilterKey(t) !== kindFilter) return false;
       if (categoryFilter !== 'all' && !tileHasCategory(t.category, categoryFilter)) return false;
-      if (tierFilter !== 'all' && tileTierKey(t.points, tierBands) !== tierFilter) return false;
+      if (tierFilter !== 'all' && tierKeyOf(t, tierBands) !== tierFilter) return false;
       return tileMatchesSearch(t, q);
     });
   }, [boardOnly, deferredSearch, kindFilter, categoryFilter, tierFilter, tierBands]);
@@ -2075,7 +2077,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
                     <span className="flex items-center gap-1 flex-wrap justify-end">
                       {pointsMode && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded font-medium bg-purple-500/20 text-purple-300">
-                          {tile.points ?? 1} pt{(tile.points ?? 1) !== 1 ? 's' : ''}
+                          {listPoints(tile)} pt{listPoints(tile) !== 1 ? 's' : ''}
                         </span>
                       )}
                       {tile.optional ? (
@@ -2234,6 +2236,9 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     </>
   );
 }
+
+/** What a tile pays in the list: a set that pays per piece shows the whole set. */
+const listPoints = (tile: Tile) => (tile.points == null ? 1 : tileFullPoints(tile));
 
 // How many tiles to render per page — Leagues boards can import 500-1000 tiles, so the
 // grid is paginated to keep the DOM light. Search/filter narrows before this cap applies.

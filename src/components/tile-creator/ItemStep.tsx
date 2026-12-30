@@ -6,7 +6,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { clanFetch } from '@/lib/clanFetch';
 import { howItCountsLine, itemTileConfig, type ItemHow, type ItemNeed } from '@/lib/tileCreatorConfig';
 import { itemPoolTitle, shortPage } from '@/lib/tileNames';
-import type { TaskCandidate } from '@/lib/taskMatch';
+import { comboCandidate, type TaskCandidate } from '@/lib/taskMatch';
+import { MAX_COMBO_PARTS } from '@/lib/combo';
+import Switch from '@/components/Switch';
 import type { ItemObtainInfo } from '@/lib/itemObtain';
 import { AmountField, ChoiceButton, CountsBanner, Eyebrow, PrimaryButton, StepHeader } from './parts';
 import { ToaLevelField } from './ConditionFields';
@@ -25,11 +27,14 @@ interface Item {
 export default function ItemStep({
   seed,
   amount: initialAmount,
+  pointsMode = false,
   onBack,
   onNext,
 }: {
   seed?: { items?: Item[]; how?: ItemHow };
   amount: number | null;
+  /** A points board: a set can pay piece by piece. */
+  pointsMode?: boolean;
   onBack: () => void;
   onNext: (candidate: TaskCandidate) => void;
 }) {
@@ -42,6 +47,7 @@ export default function ItemStep({
   const [sources, setSources] = useState<string[]>([]);
   // ToA drops only: the raid the drop came from ended at this level (lib/tileConditions toaLevel).
   const [toaLevel, setToaLevel] = useState<ToaBar | null>(null);
+  const [perPiece, setPerPiece] = useState(true);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Item[]>([]);
   // Loot only by default (lib/osrsItems isDroppableItem: drops, chest rewards, clog unlocks), so a
@@ -148,6 +154,20 @@ export default function ItemStep({
     const template = itemPoolTitle({ ...nameOpts, amount: 2 }).replace(/^2 /, '{n} ');
     const what = one ?? itemPoolTitle({ ...nameOpts, amount: 1 });
     const title = levelBar ? `${plainTitle} (ToA ${toaBarWords(levelBar)}${levelBar.entry ? ' or Entry' : ''})` : plainTitle;
+    // One of each on a points board: a combo, so every piece pays and the full set brings a bonus.
+    if (effectiveNeed === 'each' && pointsMode && perPiece && items.length <= MAX_COMBO_PARTS) {
+      const pieces = items.map((it): TaskCandidate => {
+        const part = itemTileConfig({ items: [it], how: 'drop', need: 'any', amount: null, sources })!;
+        const partConfig = levelBar ? { ...part, conditions: { v: 1 as const, toaLevel: levelBar } } : part;
+        const line = howItCountsLine(partConfig);
+        return {
+          key: `items-${it.id}`, source: 'drop', badge: 'Drop', title: it.name, titleTemplate: it.name, hint: line.text, engine: line.engine,
+          verb: 'Get', noun: it.name, amountField: null, amount: null, config: partConfig, flow: 'items', seed: { items: [it], how: 'drop' }, category: 'items', score: 0, confident: true,
+        };
+      });
+      onNext({ ...comboCandidate({ mode: 'all', pieces: true }, pieces), title });
+      return;
+    }
     onNext({
       key: `items-${items.map((i) => i.id).join('+')}`,
       source: effectiveHow === 'gain' ? 'gain' : 'drop',
@@ -320,6 +340,14 @@ export default function ItemStep({
             One of each
           </ChoiceButton>
         </div>
+        {effectiveNeed === 'each' && pointsMode && items.length <= MAX_COMBO_PARTS && (
+          <div className="mt-3">
+            <Switch checked={perPiece} onChange={setPerPiece}>Pay for each piece</Switch>
+            <p className="mt-1 text-xs text-text-muted">
+              {perPiece ? 'Every piece pays when it drops, and the full set brings a bonus.' : 'Nothing is paid until the whole set is done.'}
+            </p>
+          </div>
+        )}
         {effectiveNeed === 'total' && (
           <div className="mt-3 flex items-center gap-2 text-base">
             <span>Get</span>

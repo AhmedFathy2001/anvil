@@ -178,6 +178,12 @@ export function priceTogether(hours: readonly number[]): number[] {
 /** Whole points while they are small, in fives after that. */
 export const roundPoints = (x: number) => (x < 10 ? Math.round(x) : Math.round(x / 5) * 5);
 
+/**
+ * What an hour of XP pays next to an hour of easy bossing. Anyone can train, so the level says Easy, but
+ * there is no drop to hope for on the way: every hour is spent on the tile alone.
+ */
+export const XP_RATE = 1.6;
+
 /** What finishing all of a set or a combo adds, as a share of its pieces. */
 export const ALL_BONUS = 0.25;
 
@@ -187,7 +193,7 @@ export const ALL_BONUS = 0.25;
  * bosses a combo asks for: each is a grind of its own, so it pays what they would as separate tiles,
  * and the same bonus as a finished set.
  */
-export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0, parts = 1): number {
+export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0, parts = 1, rate = 1): number {
   const info = LEVELS[level - 1];
-  return Math.max(opener ? info.minPoints : 1, roundPoints(parts * workOf(hours / parts) * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * info.multiplier + (opener ? skill : 0)));
+  return Math.max(opener ? info.minPoints : 1, roundPoints(parts * workOf(hours / parts) * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * info.multiplier * rate + (opener ? skill : 0)));
 }

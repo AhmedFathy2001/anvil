@@ -6,8 +6,8 @@ import ClaimAvatars from '@/components/ClaimAvatars';
 import { useState, useEffect, useRef } from 'react';
 import ManualOnlyBadge from './ManualOnlyBadge';
 import { isManualTile } from '@/lib/clogManual';
-import { tileTierKey, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
-import { tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
+import { tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { tierKeyOf, tileFullPoints } from '@/lib/boardScoring';
 import { scoresPieces } from '@/lib/combo';
 import type { TileStatus } from './BoardStatusTabs';
 import type { ComboView } from '@/lib/comboProgress';
@@ -108,8 +108,8 @@ export default function LeaguesBoard({
 
   const sorted = visibleTiles.sort((a, b) => {
     if (grouped) {
-      const ta = bandIndex.get(tileTierKey(tierPointsOf(a), tierBands) ?? '') ?? 99;
-      const tb = bandIndex.get(tileTierKey(tierPointsOf(b), tierBands) ?? '') ?? 99;
+      const ta = bandIndex.get(tierKeyOf(a, tierBands) ?? '') ?? 99;
+      const tb = bandIndex.get(tierKeyOf(b, tierBands) ?? '') ?? 99;
       if (ta !== tb) return ta - tb;
     }
     const sa = statusById ? STATUS_ORDER[statusById.get(a.id) ?? 'not_started'] : 0;
@@ -126,7 +126,7 @@ export default function LeaguesBoard({
   // "12 of 30 done" doesn't change as you scroll.
   const bandStats = new Map<string, { done: number; total: number; points: number }>();
   for (const t of tiles) {
-    const key = tileTierKey(tierPointsOf(t), tierBands) ?? '';
+    const key = tierKeyOf(t, tierBands) ?? '';
     const row = bandStats.get(key) ?? { done: 0, total: 0, points: 0 };
     row.total++;
     if (statusById?.get(t.id) === 'completed') row.done++;
@@ -181,9 +181,9 @@ export default function LeaguesBoard({
     <div {...nav} className={`w-full ${wide ? 'mx-auto max-w-5xl' : ''}`}>
       <div className="bg-brown-dark/50 rounded-xl border border-card-border divide-y divide-card-border overflow-hidden">
       {visible.map((tile, visibleIndex) => {
-        const bandKey = tileTierKey(tierPointsOf(tile), tierBands) ?? '';
+        const bandKey = tierKeyOf(tile, tierBands) ?? '';
         const prevBandKey =
-          visibleIndex > 0 ? tileTierKey(tierPointsOf(visible[visibleIndex - 1]), tierBands) ?? '' : null;
+          visibleIndex > 0 ? tierKeyOf(visible[visibleIndex - 1], tierBands) ?? '' : null;
         const bandHeader =
           grouped && bandKey !== prevBandKey ? bandOrder.find((b) => b.key === bandKey) ?? null : null;
         const stats = bandStats.get(bandKey);

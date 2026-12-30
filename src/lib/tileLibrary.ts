@@ -2,7 +2,7 @@ import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { tileLibrary } from '@/db/schema';
 import { getTierBands } from '@/lib/pluginConfig';
-import { tileTierKey, type TierBand } from '@/lib/tileFilter';
+import { tierOr, type TierBand } from '@/lib/tileFilter';
 import { TILE_CSV_COLUMNS, parseTileGrid, type TileCsvRow } from '@/lib/csvTiles';
 import seed from '@/data/tileLibrarySeed.json';
 import { importAnvilTasks, importedTaskIds, listAnvilTasks, type AnvilTask } from '@/lib/libraryTasks';
@@ -26,7 +26,7 @@ export interface LibraryTask {
   tileType: string;
   points: number;
   category: string | null;
-  /** Derived from `points` via the clan's tier bands — recomputed on read, never persisted. */
+  /** The task's own tier when it has one, else derived from `points` via the clan's tier bands on read. */
   tier: string | null;
   seedKey: string | null;
   /** Imported from the Anvil library (lib/libraryTasks) — and whether it still follows Anvil's updates. */
@@ -84,7 +84,7 @@ function toTask(
     tileType: row.tileType,
     points: row.points,
     category: row.category,
-    tier: tileTierKey(row.points, bands),
+    tier: tierOr(parseConfig(row.config).tier, row.points, bands),
     seedKey: row.seedKey,
     sourceTaskId: row.sourceTaskId,
     followsSource: row.followsSource,

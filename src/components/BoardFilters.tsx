@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import Select from './Select';
-import { tileTierKey, tileCategories, tileHasCategory, tierColor, type TierBand } from '@/lib/tileFilter';
-import { tierPointsOf } from '@/lib/boardScoring';
+import { tileCategories, tileHasCategory, tierColor, type TierBand } from '@/lib/tileFilter';
+import { tierKeyOf } from '@/lib/boardScoring';
 import Input from '@/components/Input';
 import { tileMatchesSearch, type SearchableTile } from '@/lib/tileSearch';
 import { tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
@@ -53,7 +53,7 @@ export default function BoardFilters({
       new Set(
         tiles
           .filter((t) => categoryFilter === 'all' || tileHasCategory(t.category, categoryFilter))
-          .filter((t) => tierFilter === 'all' || tileTierKey(tierPointsOf(t), tierBands) === tierFilter)
+          .filter((t) => tierFilter === 'all' || tierKeyOf(t, tierBands) === tierFilter)
           .filter((t) => typeFilter === 'all' || tileKindFilterKey(t) === typeFilter)
           .filter((t) => tileMatchesSearch(t, search))
           .map((t) => t.id),

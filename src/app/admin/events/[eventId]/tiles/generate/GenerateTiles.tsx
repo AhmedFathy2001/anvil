@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import DialogFrame from '@/components/DialogFrame';
+import { toClanTiers } from '@/lib/boardGen/deal';
 import type { GeneratorData } from '@/lib/boardGen/types';
 import { clanFetch } from '@/lib/clanFetch';
 import type { TileCsvRow } from '@/lib/csvTiles';
@@ -51,6 +52,7 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
     };
   }, [eventId, tries]);
 
+  const tiers = data?.tiers;
   const send = useCallback(async (rows: TileCsvRow[], label: string): Promise<boolean> => {
     setBusy(true);
     setError('');
@@ -58,7 +60,7 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
       const res = await clanFetch(`/api/events/${eventId}/tiles/import`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows, append: true }),
+        body: JSON.stringify({ rows: toClanTiers(rows, tiers ?? []), append: true }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -73,7 +75,7 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
     } finally {
       setBusy(false);
     }
-  }, [eventId, onCreated]);
+  }, [eventId, onCreated, tiers]);
 
   const addAll = async (rows: TileCsvRow[], label: string) => {
     // On the page itself it goes when the board has tiles; closing it there would remember it as hidden.

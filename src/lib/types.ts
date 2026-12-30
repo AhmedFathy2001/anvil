@@ -114,6 +114,8 @@ export interface Tile extends TileRevealState {
   coopMinMembers?: number | null;
   points?: number | null;
   /** JSON balance-only assumptions; never changes what the plugin accepts as completion. */
+  /** The tile's own tier (a band key); null = read from its points. */
+  tier?: string | null;
   effortConfig?: string | null;
   category?: string | null;
   sourceNpcs?: string | null; // JSON array of source NPC names (drop tiles only)
@@ -311,6 +313,8 @@ export interface TileConfig {
    */
   parts?: ComboPartConfig[] | null;
   /** Balance-only assumptions; stored as JSON on a board tile. */
+  /** The tile's own tier (a band key); null = read from its points. */
+  tier?: string | null;
   effortConfig?: TileEffortConfig | null;
   category: string | null;
   // Specific source NPC names a drop must come from (e.g. ["Tekton"]). null = any source.

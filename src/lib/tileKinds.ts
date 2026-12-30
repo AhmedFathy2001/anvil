@@ -167,6 +167,8 @@ export interface TileSummaryLike extends TileKindLike {
   countMode?: string | null;
   /** JSON tile conditions (lib/tileConditions), on a raid tile its raids. */
   conditions?: string | null;
+  /** A combo's parts, where the loader attached them. */
+  parts?: readonly unknown[] | null;
 }
 
 /** Derive the single canonical kind from the stored columns (mirrors TileTrackingConfig). */
@@ -307,6 +309,10 @@ export const TILE_KIND_FILTERS: { key: 'all' | TileKindKey; label: string }[] = 
  */
 export function tileConfigSummary(tile: TileSummaryLike, noun = 'tile'): string {
   switch (tileKindKey(tile)) {
+    case 'combo': {
+      const parts = tile.parts?.length ?? 0;
+      return parts > 0 ? `Combo of ${parts} parts` : 'Combo';
+    }
     case 'collection': {
       const count = parseJsonArray<unknown>(tile.itemRequirements).length;
       return `Item set · ${count} item${count !== 1 ? 's' : ''}`;

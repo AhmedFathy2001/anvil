@@ -696,9 +696,12 @@ function estimateTile(
           });
         }
       }
-      const hours = [0, 1, 2].map((b) =>
-        expectedCollectionHours(reqs, tile.groupMode, actionsByBand[b]),
-      );
+      // One band out of reach is enough to give up on; the other two would only spend the time again.
+      const hours: (number | null)[] = [];
+      for (const b of [0, 1, 2]) {
+        hours.push(expectedCollectionHours(reqs, tile.groupMode, actionsByBand[b]));
+        if (hours[b] == null) break;
+      }
       if (hours.some((h) => h == null)) {
         return { hours: null, floor, note: 'collection drop model could not reach every required set' };
       }

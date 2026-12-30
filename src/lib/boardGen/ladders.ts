@@ -4,7 +4,7 @@
 
 import { levelPoints, type ContentLevel } from '@/lib/contentLevels';
 import { activePlayers } from './board';
-import { amountsOf, deal, paidHours, partsOf, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
+import { amountsOf, deal, paidHours, partsOf, rateOf, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
 import type { DealtTile, Pace, PoolTask, TaskKind } from './types';
 
 export interface LadderGroup {
@@ -131,7 +131,7 @@ export function rungsOf(g: LadderGroup): Rung[] {
     const t = deal(task, n);
     const extra = i ? t.hours - g.steps[i - 1] * task.hours : t.hours;
     // A harder step never pays less than the easier one before it.
-    before = Math.max(before, levelPoints(extra, task.level, i === 0, task.skill, partsOf(task)));
+    before = Math.max(before, levelPoints(extra, task.level, i === 0, task.skill, partsOf(task), rateOf(task)));
     return { ...t, extra, points: before };
   });
 }

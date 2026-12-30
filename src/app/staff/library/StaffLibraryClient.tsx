@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
 import AnvilTaskEditor, { type AnvilTaskDraft } from '@/components/AnvilTaskEditor';
-import { tileTierKey, DEFAULT_TIER_BANDS } from '@/lib/tileFilter';
+import { tierOr, DEFAULT_TIER_BANDS } from '@/lib/tileFilter';
 import { TILE_KIND_BADGES, tileKindKey, type TileKindLike } from '@/lib/tileKinds';
 import type { AnvilTask } from '@/lib/libraryTasks';
 import type { LibraryBoard } from '@/lib/libraryBoards';
@@ -140,7 +140,7 @@ export default function StaffLibraryClient({ canEdit }: { canEdit: boolean }) {
           <ul className="divide-y divide-card-border/60 rounded-xl border border-card-border bg-card-bg">
             {shownTasks.map((t) => {
               const badge = TILE_KIND_BADGES[tileKindKey(t.config as TileKindLike)];
-              const tier = DEFAULT_TIER_BANDS.find((b) => b.key === tileTierKey(t.points))?.label;
+              const tier = DEFAULT_TIER_BANDS.find((b) => b.key === tierOr(t.config?.tier, t.points))?.label;
               return (
                 <li key={t.id} className={`flex items-center gap-3 px-3 py-2 ${t.archived ? 'opacity-50' : ''}`}>
                   <span className="min-w-0 flex-1">

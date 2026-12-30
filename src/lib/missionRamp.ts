@@ -1,4 +1,4 @@
-import { tileTierKey, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { tierOr, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import type { RampPhase } from '@/lib/eventRules';
 
 /**
@@ -69,7 +69,7 @@ export interface PoolChoice<T> {
  * announces nothing because the easy missions ran out would stall the feature silently for the rest
  * of the event — and the host asked for a difficulty curve, not a hard gate.
  */
-export function missionPool<T extends { points: number | null }>(
+export function missionPool<T extends { points: number | null; tier?: string | null }>(
   hidden: T[],
   ramp: RampPhase[],
   event: RampEvent,
@@ -85,7 +85,7 @@ export function missionPool<T extends { points: number | null }>(
 
   const wanted = new Set(phase.tiers);
   const matched = hidden.filter((t) => {
-    const key = tileTierKey(t.points, bands);
+    const key = tierOr(t.tier, t.points, bands);
     return key != null && wanted.has(key);
   });
   return matched.length > 0
