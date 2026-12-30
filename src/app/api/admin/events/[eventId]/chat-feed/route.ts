@@ -3,8 +3,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { hosts, events } from '@/db/schema';
-import { verifyUser } from '@/lib/auth';
-import { atLeast } from '@/lib/clanRoles';
+import { verifyEventSettings } from '@/lib/auth';
 import { auditEventChatSetting, auditTeamChatsPrivate, forgetChatTag, platformChatOn, setEventChat, setEventChatPaused } from '@/lib/eventChat';
 import { chatTagOf, cleanChatTag, CHAT_TAG_MAX } from '@/lib/eventChatRules';
 import { mergeEventRulesPatch, parseEventRules, validateEventRules } from '@/lib/eventRules';
@@ -14,7 +13,7 @@ import { standingsHidden } from '@/lib/standingsVisibility';
 import { refusePractice } from '@/lib/practiceGuard';
 
 // The board's in-game chat feed switch (lib/chatFeed): every team's notable drops and tile completions
-// in every participant's RuneLite chat. Host admins only — it shows each team what the others are
+// in every participant's RuneLite chat. Host admins and whoever holds this event's settings — it shows each team what the others are
 // getting, which is the host's call. The same tab (admin Settings › Chat) holds the event chat's switches (lib/eventChat):
 // on/off for the board's private chat in the plugin's Feed tab, pause, and "Staff can read every
 // team's chat" (events.rules teamChatsPrivate; lib/eventChatRules readsEveryTeam). Every change is
@@ -23,8 +22,8 @@ import { refusePractice } from '@/lib/practiceGuard';
 async function scope(raw: string) {
   const eventId = Number(raw);
   if (!Number.isInteger(eventId)) return null;
-  const session = await verifyUser();
-  if (!session || !atLeast(session.role, 'admin')) return 'forbidden' as const;
+  const session = await verifyEventSettings(eventId);
+  if (!session) return 'forbidden' as const;
   const clan = await requireClan();
   const event = await eventInClan(clan.id, eventId);
   return event ? { eventId, clanId: clan.id, userId: session.userId } : null;

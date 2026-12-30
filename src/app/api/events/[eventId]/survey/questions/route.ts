@@ -3,7 +3,7 @@ import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { surveyQuestions, events } from '@/db/schema';
 import { and, eq, inArray } from 'drizzle-orm';
-import { verifyAdmin } from '@/lib/auth';
+import { verifyAdmin, verifyEventSettings } from '@/lib/auth';
 import {
   SURVEY_QUESTION_TYPES,
   isChoiceType,
@@ -26,6 +26,11 @@ async function loadOrdered(eventId: number, stage: SurveyStage) {
   return rows.sort((a, b) => a.position - b.position).map(toQuestionView);
 }
 
+/** The sign-up form's questions are an event setting (lib/eventSettingsAccess); the survey after it is an admin's. */
+async function mayWrite(eventId: number, stage: ReturnType<typeof toSurveyStage>): Promise<boolean> {
+  return (await verifyAdmin()) || (stage === 'signup' && !!(await verifyEventSettings(eventId)));
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
@@ -33,14 +38,14 @@ export async function GET(
   // A practice board (lib/practice) has none of this (lib/practiceGuard).
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
-  if (!(await verifyAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { eventId } = await params;
   const eId = parseInt(eventId, 10);
+  const stage = toSurveyStage(new URL(request.url).searchParams.get('stage'));
+  if (!(await mayWrite(eId, stage))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   // Whose event is this? Ids are global and this one came from the URL.
   if (!(await eventForRequest(request, eId))) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
-  const stage = toSurveyStage(new URL(request.url).searchParams.get('stage'));
   return NextResponse.json({ stage, questions: await loadOrdered(eId, stage) });
 }
 
@@ -59,9 +64,13 @@ export async function PUT(
   // A practice board (lib/practice) has none of this (lib/practiceGuard).
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
-  if (!(await verifyAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { eventId } = await params;
   const eId = parseInt(eventId, 10);
+  const body = await request.json().catch(() => null);
+  // THE SAVE DELETES WHAT IS MISSING, so an unstaged save would take the other form's questions with
+  // it. Every read, write and delete below is scoped to this one.
+  const stage = toSurveyStage(body?.stage);
+  if (!(await mayWrite(eId, stage))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   // Whose event is this? Ids are global and this one came from the URL.
   if (!(await eventForRequest(request, eId))) {
@@ -70,11 +79,7 @@ export async function PUT(
   const event = await db.query.events.findFirst({ where: eq(events.id, eId) });
   if (!event) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
 
-  const body = await request.json();
   const incoming: IncomingQuestion[] = Array.isArray(body?.questions) ? body.questions : [];
-  // THE SAVE DELETES WHAT IS MISSING, so an unstaged save would take the other form's questions with
-  // it. Every read, write and delete below is scoped to this one.
-  const stage = toSurveyStage(body?.stage);
 
   let saved;
   try {

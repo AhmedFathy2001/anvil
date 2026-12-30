@@ -75,7 +75,7 @@ const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
   joining: () => 'How teams are made, and how many characters each person brings.',
   rules: () => 'The rules your players follow, and posting them to Discord.',
   chat: () => 'The board’s chat in the plugin, who reads team chats, pausing it, and the drops feed in game chat.',
-  staff: () => 'The people who help run this event: board editors and treasurers.',
+  staff: () => 'The people who help run this event: board editors, settings editors and treasurers.',
   stream: (k) => (k.creator ? 'The stream overlay, channel panels, and the moderators for the stream.' : 'The stream overlay and channel panels.'),
   more: () => 'Copy this event, save it as a template, share the board, pick the lucky tile, or delete it.',
 };
@@ -132,6 +132,27 @@ export function boardRulesParts(kind: SettingsKind, board: { race: boolean; prac
 export function tabsFor(kind: SettingsKind, opts: { withBoardRules?: boolean } = {}): TabInfo[] {
   const all = allTabsFor(kind);
   return opts.withBoardRules ? all : all.filter((t) => !inBoardRules(kind, t.key));
+}
+
+/** Sections with nothing in them for somebody who may change settings but is no admin (lib/eventSettingsAccess). */
+const ADMIN_TABS: readonly SettingsTab[] = ['access', 'staff', 'stream', 'more'];
+/** …and the settings that stay an admin's inside the sections they do see. */
+const ADMIN_SETTINGS: ReadonlySet<string> = new Set(['fee', 'prizes', 'gear-prices']);
+
+/**
+ * Settings as somebody with "Can change event settings" sees it. All of it is on the one page: the
+ * Board & rules drawer is on the Board, which this job may not open.
+ */
+export function holderTabsFor(kind: SettingsKind): TabInfo[] {
+  return tabsFor(kind, { withBoardRules: true })
+    .filter((t) => !ADMIN_TABS.includes(t.key))
+    .map((t) =>
+      t.key === 'signups'
+        ? { ...t, label: 'Sign-ups', blurb: kind.solo ? 'The form and its dates, and who gets in and with how many characters.' : 'When sign-ups open and close, the form, and who gets in.' }
+        : t.key === 'event'
+          ? { ...t, blurb: 'The name and look, and when it starts and ends.' }
+          : t,
+    );
 }
 
 function allTabsFor(kind: SettingsKind): TabInfo[] {
@@ -321,14 +342,16 @@ function norm(s: string): string {
  * Entries matching what was typed, best first: a label that starts with it, then one containing it,
  * then a keyword. Every word typed must appear somewhere in the entry. Settings before elsewhere.
  */
-export function searchSettings(query: string, eventId: number, kind: SettingsKind, limit = 8): SearchHit[] {
+export function searchSettings(query: string, eventId: number, kind: SettingsKind, limit = 8, holder = false): SearchHit[] {
   const q = norm(query);
   if (!q) return [];
   const words = q.split(' ');
-  const tabs = tabsFor(kind);
+  // `holder`: may change settings, is no admin (holderTabsFor). Only what they can open is found.
+  const tabs = holder ? holderTabsFor(kind) : tabsFor(kind);
   const scored: { hit: SearchHit; score: number }[] = [];
   for (const e of SETTINGS_INDEX) {
     if (e.only && !e.only(kind)) continue;
+    if (holder && (e.elsewhere || e.clanPath || ADMIN_SETTINGS.has(e.id))) continue;
     const label = norm(e.label);
     const keys = e.keywords.map(norm);
     const hay = `${label} ${keys.join(' ')}`;
@@ -340,7 +363,7 @@ export function searchSettings(query: string, eventId: number, kind: SettingsKin
     else score = 100;
     const tab = typeof e.tab === 'function' ? e.tab(kind) : e.tab;
     // In the Board & rules drawer: found here, opened there.
-    if (!e.elsewhere && !e.clanPath && inBoardRules(kind, tab)) {
+    if (!holder && !e.elsewhere && !e.clanPath && inBoardRules(kind, tab)) {
       scored.push({ hit: { id: e.id, label: e.label, href: boardRulesHref(eventId, e.id), where: 'Board & rules', elsewhere: true }, score });
       continue;
     }
@@ -350,7 +373,7 @@ export function searchSettings(query: string, eventId: number, kind: SettingsKin
       scored.push({ hit: { id: e.id, label: e.label, href: e.clanPath, where: 'Clan settings', elsewhere: true }, score: score - 60 });
       continue;
     }
-    const href = e.elsewhere ? `/admin/events/${eventId}/${e.elsewhere}` : settingHref(eventId, e.id, kind);
+    const href = e.elsewhere ? `/admin/events/${eventId}/${e.elsewhere}` : holder ? `/admin/events/${eventId}/settings#${e.id}` : settingHref(eventId, e.id, kind);
     const where = e.elsewhere ? (ELSEWHERE_LABEL[e.elsewhere] ?? e.elsewhere) : (tabs.find((t) => t.key === tab)?.label ?? '');
     scored.push({ hit: { id: e.id, label: e.label, href, where, elsewhere: !!e.elsewhere }, score: score - (e.elsewhere ? 50 : 0) });
   }

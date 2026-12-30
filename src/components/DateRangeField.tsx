@@ -28,6 +28,8 @@ interface Props {
   required?: boolean;
   /** Offer "No end date" — for events that may legitimately run until someone ends them. */
   allowOpenEnded?: boolean;
+  /** Offer "Start now". Off for someone who may not start the event. */
+  startNow?: boolean;
 }
 
 function isoToLocalInput(iso: string): string {
@@ -57,7 +59,7 @@ function diffDays(startIso: string, endIso: string): number | null {
   return Math.abs(days - Math.round(days)) < 0.001 ? Math.round(days) : null;
 }
 
-export default function DateRangeField({ startIso, endIso, onChange, required, allowOpenEnded = false }: Props) {
+export default function DateRangeField({ startIso, endIso, onChange, required, allowOpenEnded = false, startNow = true }: Props) {
   // Default to "duration" when the caller already has a clean whole-day delta, otherwise
   // assume the user is editing precise dates and start in "range" mode.
   const initialMode: 'range' | 'duration' = diffDays(startIso, endIso) != null ? 'duration' : 'range';
@@ -118,13 +120,13 @@ export default function DateRangeField({ startIso, endIso, onChange, required, a
         <ModeButton active={mode === 'duration'} onClick={() => setMode('duration')}>
           Duration
         </ModeButton>
-        <button
+        {startNow && <button
           type="button"
           onClick={startNowSnapped}
           className="ml-auto px-2 py-1 text-[11px] text-text-muted hover:text-foreground underline-offset-2 hover:underline"
         >
           Start now
-        </button>
+        </button>}
       </div>
 
       <div>

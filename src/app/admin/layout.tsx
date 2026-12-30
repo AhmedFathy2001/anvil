@@ -58,6 +58,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     canEditGuides: session.canEditGuides,
     canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
+    settingsScope: session.settingsScope,
     boardMoney: session.boardMoney,
   };
   const target = adminGateTarget(proven, access);
@@ -66,7 +67,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // Moderator-or-better, or the authoring capability: anything less was turned away above. Sent to
   // THIS clan's home rather than the apex: they were looking at this clan, and being told "not for
   // you" is not a reason to also lose your place.
-  const isStaffHere = isStaffRole(session.role) || session.canEditTiles || session.canEditGuides;
+  const isStaffHere = isStaffRole(session.role) || session.canEditTiles || session.canEditGuides || session.settingsScope !== 'none';
   if (!isStaffHere) redirect((await clanPrefix()) || '/');
 
   const clan = await requireClan();
@@ -131,7 +132,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const isGuideWriter = !isStaffRole(session.role) && session.canEditGuides;
   // And for a board-only treasurer: "My boards", where their money tabs are — not the moderator menu
   // (dashboard, people, activity log), which lib/adminAccess no longer lets them open.
-  const boardsOnly = isScopedEditor || isBoardTreasurer;
+  // Event settings without a tier: the same, on the events they may set up.
+  const isSettingsOnly = !isStaffRole(session.role) && !session.canEditTiles && session.settingsScope !== 'none';
+  const boardsOnly = isScopedEditor || isBoardTreasurer || isSettingsOnly;
 
   // The menu itself is the app rail's staff group now (lib/staffNav, components/shell/AppRail).
   const features = await getClanFeatures(clan.id);

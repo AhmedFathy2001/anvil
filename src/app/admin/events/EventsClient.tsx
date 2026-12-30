@@ -72,12 +72,16 @@ export interface ClanRow {
 
 export type ListItem = EventRow | WeeklyRow | ClanRow;
 
+type BoardPage = 'tiles' | 'settings';
+
 interface Props {
   running: ListItem[];
   upcoming: ListItem[];
   past: ListItem[];
   // Admins manage events (create/delete); bingo editors only open a board's Tiles tab.
   canManage: boolean;
+  /** The page of an event that someone who doesn't manage them opens: its tiles, or its settings. */
+  boardPage: BoardPage;
   /** May start a new event: admins, and anyone given "Can create events" on Staff & roles. */
   canCreate: boolean;
   summaries: Record<number, RunningEventSummary>;
@@ -98,6 +102,7 @@ export default function EventsClient({
   upcoming,
   past,
   canManage,
+  boardPage,
   canCreate,
   summaries,
   setup,
@@ -276,7 +281,7 @@ export default function EventsClient({
             <span className="text-xs text-text-muted/60 font-normal">updates on refresh</span>
           </SectionHead>
           {hero.kind === 'event' ? (
-            <RunningEventHero event={hero} summary={summaries[hero.id]} canManage={canManage} />
+            <RunningEventHero event={hero} summary={summaries[hero.id]} canManage={canManage} boardPage={boardPage} />
           ) : hero.kind === 'clan' ? (
             <AlsoRunningRow href={`/admin/clan-events/${hero.id}`} title={hero.title} detail={clanDetail(hero)} endDate={hero.endDate} />
           ) : (
@@ -361,7 +366,7 @@ export default function EventsClient({
                   key={`e${item.id}`}
                   event={item}
                   progress={setup[item.id]}
-                  canManage={canManage}
+                  canManage={canManage} boardPage={boardPage}
                   deleting={deletingId === item.id}
                   onDelete={() => deleteEvent(item)}
                 />
@@ -384,7 +389,7 @@ export default function EventsClient({
             past={past}
             results={pastResults}
             weekly={pastWeekly}
-            canManage={canManage}
+            canManage={canManage} boardPage={boardPage}
             deletingId={deletingId}
             cloningId={cloningId}
             onDelete={deleteEvent}
@@ -422,10 +427,12 @@ function RunningEventHero({
   event,
   summary,
   canManage,
+  boardPage,
 }: {
   event: EventRow;
   summary?: RunningEventSummary;
   canManage: boolean;
+  boardPage: BoardPage;
 }) {
   const tilesTotal = summary?.tilesTotal || eventTileCount(event.format, event.scoringMode, event.boardSize, event.boardCols);
   const cleared = summary?.tilesCleared ?? 0;
@@ -598,9 +605,13 @@ function RunningEventHero({
               'every team has players'
             )}{' '}
             and the{' '}
-            <ClanLink href={`/admin/events/${event.id}/tiles`} className="text-gold hover:underline">
-              tiles
-            </ClanLink>{' '}
+            {canManage || boardPage === 'tiles' ? (
+              <ClanLink href={`/admin/events/${event.id}/tiles`} className="text-gold hover:underline">
+                tiles
+              </ClanLink>
+            ) : (
+              'tiles'
+            )}{' '}
             are what you meant.
           </p>
         )}
@@ -780,12 +791,14 @@ function SetupCard({
   event,
   progress,
   canManage,
+  boardPage,
   deleting,
   onDelete,
 }: {
   event: EventRow;
   progress?: SetupProgress;
   canManage: boolean;
+  boardPage: BoardPage;
   deleting: boolean;
   onDelete: () => void;
 }) {
@@ -802,7 +815,7 @@ function SetupCard({
 
   return (
     <div className="group relative border border-card-border rounded-xl bg-card-bg hover:border-gold/40 transition-colors">
-      <ClanLink href={canManage ? `/admin/events/${event.id}` : `/admin/events/${event.id}/tiles`} className="block p-4">
+      <ClanLink href={canManage ? `/admin/events/${event.id}` : `/admin/events/${event.id}/${boardPage}`} className="block p-4">
         <div className={`flex items-start justify-between gap-2 ${canManage ? 'pr-[4.5rem]' : ''}`}>
           <h3 className="font-semibold group-hover:text-gold transition-colors">{event.name}</h3>
           <span
@@ -850,7 +863,7 @@ function SetupCard({
 
       <div className="px-4 pb-4 -mt-1 flex gap-2">
         <ClanLink
-          href={`/admin/events/${event.id}/${(progress?.teamCount ?? 0) === 0 ? 'teams' : 'tiles'}`}
+          href={`/admin/events/${event.id}/${!canManage ? boardPage : (progress?.teamCount ?? 0) === 0 ? 'teams' : 'tiles'}`}
           className="px-2.5 py-1 text-xs font-medium rounded-lg border border-gold/30 text-gold bg-gold/10 hover:bg-gold/20 transition-colors"
         >
           Continue setup →
@@ -948,6 +961,7 @@ function PastTable({
   results,
   weekly,
   canManage,
+  boardPage,
   deletingId,
   cloningId,
   onDelete,
@@ -957,6 +971,7 @@ function PastTable({
   results: Record<number, PastEventResult>;
   weekly: Record<number, { winner: string | null; gained: number | null; players: number }>;
   canManage: boolean;
+  boardPage: BoardPage;
   deletingId: number | null;
   cloningId: number | null;
   onDelete: (event: EventRow) => void;
@@ -983,7 +998,7 @@ function PastTable({
                 key={`e${item.id}`}
                 event={item}
                 result={results[item.id]}
-                canManage={canManage}
+                canManage={canManage} boardPage={boardPage}
                 deleting={deletingId === item.id}
                 cloning={cloningId === item.id}
                 onDelete={() => onDelete(item)}
@@ -1005,6 +1020,7 @@ function PastEventRow({
   event,
   result,
   canManage,
+  boardPage,
   deleting,
   cloning,
   onDelete,
@@ -1013,12 +1029,13 @@ function PastEventRow({
   event: EventRow;
   result?: PastEventResult;
   canManage: boolean;
+  boardPage: BoardPage;
   deleting: boolean;
   cloning: boolean;
   onDelete: () => void;
   onClone: () => void;
 }) {
-  const href = canManage ? `/admin/events/${event.id}` : `/admin/events/${event.id}/tiles`;
+  const href = canManage ? `/admin/events/${event.id}` : `/admin/events/${event.id}/${boardPage}`;
   // Scores decide the winner except where the mode places teams itself (lib/finalPlaces).
   const rules = parseEventRules(event.rules);
   const byScore = !rules.snakes && !rules.elimination;

@@ -30,7 +30,7 @@ const FIRST_ROWS = 6;
  * does; the defaults play well untouched, and a "What players read" summary shows the result.
  * Saves only its own rules key; the API merges it over the rest.
  */
-export default function TerritorySettingsPanel({ event, tiles }: { event: Event; tiles: PanelTile[] }) {
+export default function TerritorySettingsPanel({ event, tiles, tileLinks = true }: { event: Event; tiles: PanelTile[]; /** May edit the board's tiles: fill the pools and open a challenge. */ tileLinks?: boolean }) {
   const router = useRouter();
   const stored: TerritoryRules = parseEventRules(event.rules).territory ?? DEFAULT_TERRITORY;
   const storedMap = useMemo(() => regionTiles(stored, tiles), [stored, tiles]);
@@ -184,8 +184,14 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
       >
         {tiles.length === 0 ? (
           <div className="px-5 py-4 text-[13px] text-text-muted">
-            This board has no tiles yet. Add one challenge tile per region on the{' '}
-            <ClanLink href={`/admin/events/${event.id}/tiles`} className="font-semibold text-gold hover:underline">Tiles tab</ClanLink>, then come back to match them to regions.
+            {tileLinks ? (
+              <>
+                This board has no tiles yet. Add one challenge tile per region on the{' '}
+                <ClanLink href={`/admin/events/${event.id}/tiles`} className="font-semibold text-gold hover:underline">Tiles tab</ClanLink>, then come back to match them to regions.
+              </>
+            ) : (
+              'This board has no tiles yet. Match them to regions here once a tile editor has added them.'
+            )}
           </div>
         ) : (
           <>
@@ -217,9 +223,11 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
                       {storedOrder[r.key].length > 1 ? (
                         <div className="text-[13px]">
                           <span className="font-semibold">{storedOrder[r.key].length} tiles take turns here.</span>{' '}
-                          <ClanLink href={`/admin/events/${event.id}/tiles#territory-pools`} className="inline-flex min-h-11 items-center font-semibold text-gold hover:underline sm:min-h-0">
-                            Edit the pool
-                          </ClanLink>
+                          {tileLinks && (
+                            <ClanLink href={`/admin/events/${event.id}/tiles#territory-pools`} className="inline-flex min-h-11 items-center font-semibold text-gold hover:underline sm:min-h-0">
+                              Edit the pool
+                            </ClanLink>
+                          )}
                         </div>
                       ) : (
                       <>
@@ -234,9 +242,9 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
                       />
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11.5px] text-text-muted">
                         {t && isCompeteMeasure(t.compete) && <span>{COMPETE_LABEL[t.compete]} wins</span>}
-                        {t && !t.compete && <span className="text-gold">Not a competitive tile: open it and pick how it is won</span>}
+                        {tileLinks && t && !t.compete && <span className="text-gold">Not a competitive tile: open it and pick how it is won</span>}
                         {id && dupes.has(id) && <span className="text-red-400">Used twice</span>}
-                        {t && (
+                        {tileLinks && t && (
                           <ClanLink href={`/admin/events/${event.id}/tiles?tile=${t.id}`} className="inline-flex min-h-11 items-center font-semibold text-gold hover:underline sm:min-h-0">
                             Edit challenge
                           </ClanLink>
@@ -332,9 +340,9 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
                 ? 'Rotation is off. Each region keeps its first tile.'
                 : short.length === 0
                   ? 'Every region is filled for the whole war.'
-                  : `Needs ${need} tiles a region. Fill the rest?`}
+                  : `Needs ${need} tiles a region.${tileLinks ? ' Fill the rest?' : ' A tile editor can fill the rest.'}`}
             </span>
-            {form.rotateHours > 0 && short.length > 0 && !started && (
+            {tileLinks && form.rotateHours > 0 && short.length > 0 && !started && (
               <button
                 type="button"
                 onClick={fillRest}

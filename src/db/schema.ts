@@ -317,6 +317,9 @@ export const clanStaff = pgTable('clan_staff', {
   // May start a new event (POST /api/events). Counts only beside canEditTiles, so whoever makes a board can
   // build it; running it (settings, teams, sign-ups) stays with admins. Admins hold it implicitly.
   canCreateEvents: boolean('can_create_events').notNull().default(false),
+  // May change any of this clan's events' settings (lib/eventSettingsAccess says which): never its money,
+  // co-hosts, staff jobs, type or end. Admins hold it implicitly; one event alone is event_editors 'settings'.
+  canEditSettings: boolean('can_edit_settings').notNull().default(false),
   // The owner let this admin, treasurer or moderator pay for the clan's plan (lib/planPayers): they
   // see the buy buttons and the membership they start is theirs. Only the owner sets it; it means
   // nothing on a member row or once the role drops below moderator.
@@ -2751,6 +2754,9 @@ export const eventCohosts = pgTable('event_cohosts', {
   // board with them — author tiles, from the host's admin. Off by default: on a clan-v-clan board the
   // other side editing the tiles is a fairness question only the host can answer.
   staffCanEditBoard: boolean('staff_can_edit_board').notNull().default(false),
+  // The host lets this clan's owner, admins and moderators change the event's settings
+  // (lib/eventSettingsAccess). Apart from the tiles above: either, both or neither.
+  staffCanEditSettings: boolean('staff_can_edit_settings').notNull().default(false),
   // What this co-host shows of the board in its OWN server (lib/discordPostPolicy
   // parsePartnerDiscordPrefs) — capped by what the host shares. Empty = everything the host shares.
   discordPrefs: jsonb('discord_prefs').$type<Record<string, unknown>>().notNull().default({}),

@@ -1,4 +1,5 @@
-import { tilesForStaffPage } from '@/lib/tilesForViewer';
+import { tilesForStaffPage, tilesForViewer } from '@/lib/tilesForViewer';
+import { maskRaceTile } from '@/lib/raceHideAhead';
 import { eq } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
 
@@ -66,4 +67,21 @@ export async function boardTiles(eventId: number) {
   const event = await db.query.events.findFirst({ where: eq(events.id, eventId) });
   // "Hide the tiles from other staff" (lib/boardOwner) too: those staff get the member's view.
   return event ? tilesForStaffPage(event, rows) : rows;
+}
+
+/**
+ * The same, for somebody who may change settings and may not be let near the tiles: what they can see
+ * already, and a numbered blank for the rest. The blanks keep their ids and places, so a rule that
+ * names a tile (a region's, a power-up's) saves as it was; hidden missions are left out.
+ */
+export async function settingsTiles(event: typeof events.$inferSelect): Promise<Awaited<ReturnType<typeof boardTiles>>> {
+  const rows = await boardTiles(event.id);
+  const shown = new Map((await tilesForViewer(event, rows)).map((t) => [t.id, t]));
+  return rows.flatMap((t) => {
+    const seen = shown.get(t.id);
+    if (seen) return [seen];
+    if (t.mission) return [];
+    // When it opens is what these settings are about; what it is, is not.
+    return [{ ...maskRaceTile(t), label: `Tile ${t.position + 1}`, revealedAt: t.revealedAt, closedAt: t.closedAt }];
+  });
 }

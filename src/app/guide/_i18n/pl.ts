@@ -3641,7 +3641,7 @@ const pl: PartialGuideDict = {
         },
       ],
       outro:
-        'Pod rolą w Staff & roles są trzy pola dla każdego poniżej admina, także zwykłych członków. **Can edit board tiles** otwiera **Edit** w zakładce Board każdej tablicy oraz Task library. **Can create events** dodaje **New event**: tworzą tablicę i wypełniają jej pola, a ustawienia, drużyny i zapisy zostają u adminów. **Can write guides** pozwala pisać przewodniki klanu. Admini mają wszystkie trzy od razu.',
+        'Pod rolą w Staff & roles są cztery pola dla każdego poniżej admina, także zwykłych członków. **Can edit board tiles** otwiera **Edit** w zakładce Board każdej tablicy oraz Task library. **Can create events** dodaje **New event**: tworzą tablicę i wypełniają jej pola, a ustawienia, drużyny i zapisy zostają u adminów. **Can change event settings** otwiera ustawienia każdego wydarzenia: wygląd, daty, zapisy, drużyny, zasady i czat. Opłaty, nagrody, współgospodarze, staff, rodzaj wydarzenia oraz zakończenie lub usunięcie zostają u adminów. **Can write guides** pozwala pisać przewodniki klanu. Admini mają wszystkie cztery od razu.',
     },
 
     assign: {
@@ -3693,13 +3693,14 @@ const pl: PartialGuideDict = {
     table: {
       title: 'Kto co może',
       intro:
-        'Do czego sięga każda rola w panelu administracyjnym. „Jeśli zaznaczone” oznacza pole **Can edit board tiles**, **Can create events** albo **Can write guides** w Staff & roles.',
+        'Do czego sięga każda rola w panelu administracyjnym. „Jeśli zaznaczone” oznacza pole **Can edit board tiles**, **Can create events**, **Can change event settings** albo **Can write guides** w Staff & roles.',
       areaLabel: 'Obszar',
       columns: ['Właściciel', 'Admin', 'Skarbnik', 'Moderator', 'Członek'],
       rows: [
         { area: 'Pulpit', cells: ['Tak', 'Tak', 'Tak', 'Tak', 'Nie'] },
         { area: 'Tworzenie nowego wydarzenia', cells: ['Tak', 'Tak', 'Jeśli zaznaczone', 'Jeśli zaznaczone', 'Jeśli zaznaczone'] },
         { area: 'Wydarzenia: edycja, drużyny, zapisy, start', cells: ['Tak', 'Tak', 'Nie', 'Nie', 'Nie'] },
+        { area: 'Ustawienia wydarzenia: wygląd, daty, zapisy, drużyny, zasady, czat', cells: ['Tak', 'Tak', 'Jeśli zaznaczone', 'Jeśli zaznaczone', 'Jeśli zaznaczone'] },
         { area: 'Pola planszy i Task library', cells: ['Tak', 'Tak', 'Jeśli zaznaczone', 'Jeśli zaznaczone', 'Jeśli zaznaczone'] },
         { area: 'Dowody do sprawdzenia', cells: ['Tak', 'Tak', 'Tak', 'Tak', 'Nie'] },
         { area: 'Tygodniowe konkursy', cells: ['Tak', 'Tak', 'Tak', 'Tak', 'Nie'] },
@@ -3736,6 +3737,10 @@ const pl: PartialGuideDict = {
         {
           term: 'Edytor planszy',
           body: 'buduje i edytuje pola tej planszy. Nadawany w **Settings** wydarzenia → **Staff** → **Board staff** albo przez **Boards…** w akcjach danej osoby w Staff & roles. Członek z taką funkcją widzi w panelu administracyjnym tylko swoje plansze.',
+        },
+        {
+          term: 'Edytor ustawień',
+          body: 'zmienia wygląd, daty, zapisy, drużyny, zasady i czat tego wydarzenia, bez pieniędzy, współgospodarzy i staffu. Nadawany w tym samym miejscu, samodzielnie albo obok **Board editor**.',
         },
         {
           term: 'Skarbnik planszy',

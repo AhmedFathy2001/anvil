@@ -42,7 +42,7 @@ export async function PUT(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  const { displayName, role, canEditTiles, canEditGuides, canCreateEvents } = await request.json();
+  const { displayName, role, canEditTiles, canEditGuides, canCreateEvents, canEditSettings } = await request.json();
 
   // The name is the person's Anvil account, shown in every clan they're in — not this clan's to set.
   if (displayName !== undefined) {
@@ -58,7 +58,7 @@ export async function PUT(
   // and writing that back would leave it set after a demotion.
   const existingRow = await db.query.clanStaff.findFirst({
     where: and(eq(clanStaff.clanId, clan.id), eq(clanStaff.userId, targetId)),
-    columns: { canEditGuides: true, canEditTiles: true, canCreateEvents: true },
+    columns: { canEditGuides: true, canEditTiles: true, canCreateEvents: true, canEditSettings: true },
   });
 
   // The owner's grant is locked — it moves only through the transfer-ownership flow, so the person
@@ -90,7 +90,7 @@ export async function PUT(
     }
   }
 
-  const wantsGrant = role !== undefined || canEditTiles !== undefined || canEditGuides !== undefined || canCreateEvents !== undefined;
+  const wantsGrant = role !== undefined || canEditTiles !== undefined || canEditGuides !== undefined || canCreateEvents !== undefined || canEditSettings !== undefined;
   if (wantsGrant) {
     const nextRole: ClanRole = (role ?? existing?.role ?? 'member') as ClanRole;
     // Creating events rides on editing tiles: ticking it ticks tiles too, and unticking tiles takes it away.
@@ -103,6 +103,9 @@ export async function PUT(
     const nextCanEdit = nextCreate || (canEditTiles !== undefined ? canEditTiles === true : existing?.canEditTiles === true);
     const nextGuides =
       canEditGuides !== undefined ? canEditGuides === true : existingRow?.canEditGuides === true;
+    const nextSettings = canEditSettings !== undefined ? canEditSettings === true : existingRow?.canEditSettings === true;
+    // Event settings leave tile reach alone: ticking them must not widen a one-board editor to every board.
+    const widens = role !== undefined || canEditTiles !== undefined || canEditGuides !== undefined || canCreateEvents !== undefined;
     await db
       .insert(clanStaff)
       .values({
@@ -112,13 +115,14 @@ export async function PUT(
         canEditTiles: nextCanEdit,
         canEditGuides: nextGuides,
         canCreateEvents: nextCreate,
+        canEditSettings: nextSettings,
         // A manual role pick supersedes board scoping: picking a tier here always means clan-wide
         // reach. Board scoping is established only through the Boards control.
         editorScope: 'all',
       })
       .onConflictDoUpdate({
         target: [clanStaff.clanId, clanStaff.userId],
-        set: { role: nextRole, canEditTiles: nextCanEdit, canEditGuides: nextGuides, canCreateEvents: nextCreate, editorScope: 'all' },
+        set: { role: nextRole, canEditTiles: nextCanEdit, canEditGuides: nextGuides, canCreateEvents: nextCreate, canEditSettings: nextSettings, ...(widens ? { editorScope: 'all' } : {}) },
       });
   }
 

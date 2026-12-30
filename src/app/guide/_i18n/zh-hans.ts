@@ -3641,7 +3641,7 @@ const zhHans: PartialGuideDict = {
         },
       ],
       outro:
-        '在 Staff & roles 中，角色下方有三个复选框，适用于管理员以下的所有人，包括普通成员。**Can edit board tiles** 会打开每个面板的 Board 标签页中的 **Edit**，以及任务库。**Can create events** 会添加 **New event**：他们可以新建面板并填写格子，而设置、队伍和报名仍由管理员负责。**Can write guides** 允许他们编写俱乐部指南。管理员三项都已经有了。',
+        '在 Staff & roles 中，角色下方有四个复选框，适用于管理员以下的所有人，包括普通成员。**Can edit board tiles** 会打开每个面板的 Board 标签页中的 **Edit**，以及任务库。**Can create events** 会添加 **New event**：他们可以新建面板并填写格子，而设置、队伍和报名仍由管理员负责。**Can change event settings** 可打开每个活动的设置：外观、日期、报名、队伍、规则和聊天。费用、奖品、联合主办、管理团队、活动类型，以及结束或删除活动，仍由管理员负责。**Can write guides** 允许他们编写俱乐部指南。管理员四项都已经有了。',
     },
 
     assign: {
@@ -3693,13 +3693,14 @@ const zhHans: PartialGuideDict = {
     table: {
       title: '谁能做什么',
       intro:
-        '每个角色在管理区域里能进入什么。「勾选时」指 Staff & roles 里的 **Can edit board tiles**、**Can create events** 或 **Can write guides** 勾选框。',
+        '每个角色在管理区域里能进入什么。「勾选时」指 Staff & roles 里的 **Can edit board tiles**、**Can create events**、**Can change event settings** 或 **Can write guides** 勾选框。',
       areaLabel: '区域',
       columns: ['所有者', 'Admin', '司库', '管理员', '成员'],
       rows: [
         { area: '仪表盘', cells: ['是', '是', '是', '是', '否'] },
         { area: '创建新活动', cells: ['是', '是', '勾选时', '勾选时', '勾选时'] },
         { area: '活动：编辑、队伍、报名、开赛', cells: ['是', '是', '否', '否', '否'] },
+        { area: '活动设置：外观、日期、报名、队伍、规则、聊天', cells: ['是', '是', '勾选时', '勾选时', '勾选时'] },
         { area: '棋盘格子和 Task library', cells: ['是', '是', '勾选时', '勾选时', '勾选时'] },
         { area: '待核查的凭证', cells: ['是', '是', '是', '是', '否'] },
         { area: '每周竞赛', cells: ['是', '是', '是', '是', '否'] },
@@ -3736,6 +3737,10 @@ const zhHans: PartialGuideDict = {
         {
           term: '棋盘编辑',
           body: '搭建和编辑那块棋盘的格子。在活动的 **Settings** → **Staff** → **Board staff** 中授予，或在 Staff & roles 某人的操作里用 **Boards…** 授予。获得这一职务的成员，在管理区域里只能看到自己的棋盘。',
+        },
+        {
+          term: '设置编辑',
+          body: '更改该活动的外观、日期、报名、队伍、规则和聊天，不涉及其资金、联合主办或管理团队。在同一处授予，可单独授予，也可与 **Board editor** 一起授予。',
         },
         {
           term: '棋盘司库',

@@ -2409,6 +2409,13 @@
       "when": 1797452014000,
       "tag": "0418_tile_tier",
       "breakpoints": true
+    },
+    {
+      "idx": 412,
+      "version": "7",
+      "when": 1797538414000,
+      "tag": "0419_event_settings_access",
+      "breakpoints": true
     }
   ]
 }

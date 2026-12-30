@@ -6,11 +6,7 @@ import BoardRulesDrawer, { BoardRulesPart } from './BoardRulesDrawer';
 import { boardTiles, loadSettings } from './settings/load';
 import { BoardSection, ModeSection, RulesSection, StaffSection } from './settings/sections';
 import RaceRulesPanel from './RaceRulesPanel';
-import { parseEventRules } from '@/lib/eventRules';
-import { mayChangeStaffHide } from '@/lib/raceHideAheadDb';
-import { db } from '@/db';
-import { tiles as tilesTable } from '@/db/schema';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { raceRulesProps } from './raceRulesProps';
 
 /**
  * The Board & rules drawer for the Board's Edit and Manage modes (BoardRulesDrawer), filled with the
@@ -51,7 +47,7 @@ export default async function BoardRules({ eventId }: { eventId: number }) {
         <RulesSection s={s} />
       </BoardRulesPart>
       {parts.has('staff') && (
-        <BoardRulesPart id="tab-staff" title={title('staff')} blurb="Who organizes this board, and who helps: tile editors and treasurers.">
+        <BoardRulesPart id="tab-staff" title={title('staff')} blurb="Who organizes this board, and who helps: tile editors, settings editors and treasurers.">
           <BoardOwnerPanel
             eventId={eventId}
             owner={owner}
@@ -65,29 +61,4 @@ export default async function BoardRules({ eventId }: { eventId: number }) {
       )}
     </BoardRulesDrawer>
   );
-}
-
-
-async function raceRulesProps(
-  event: { id: number; rules: string | null; startDate: string | null; forceEndedAt: string | null },
-  session: Parameters<typeof mayChangeStaffHide>[0],
-) {
-  const rules = parseEventRules(event.rules);
-  // Board tiles with an easier option: the easier options are tiles of their own, under their tile.
-  const easier = await db
-    .selectDistinct({ parent: tilesTable.parentTileId })
-    .from(tilesTable)
-    .where(and(eq(tilesTable.eventId, event.id), isNotNull(tilesTable.easeLevel)));
-  return {
-    eventId: event.id,
-    eventStarted: !!event.forceEndedAt || (!!event.startDate && new Date(event.startDate) <= new Date()),
-    raceBank: rules.raceBank,
-    raceRoad: rules.raceRoad,
-    raceHideAhead: rules.raceHideAhead,
-    raceEase: rules.raceEase,
-    raceLifelines: rules.raceLifelines,
-    standingsHidden: rules.standings.visibility !== 'live',
-    canChangeStaffHide: await mayChangeStaffHide(session),
-    withEasier: easier.filter((r) => r.parent != null).length,
-  };
 }

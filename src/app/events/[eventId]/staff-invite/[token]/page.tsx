@@ -12,6 +12,12 @@ import TakeJob from './TakeJob';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Help run an event', robots: { index: false, follow: false } };
 
+const JOBS: Record<string, { name: string; does: string }> = {
+  editor: { name: 'Board editor', does: 'You build and edit this event\u2019s tiles.' },
+  treasurer: { name: 'Board treasurer', does: 'You collect this event\u2019s sign-up fees and pay out its prizes.' },
+  settings: { name: 'Settings editor', does: 'You change how this event is set up: its look, dates, sign-ups, teams, rules and chat.' },
+};
+
 /** What a board-job link opens (lib/eventStaffInvites): which event, which job, and one button. */
 export default async function StaffInvitePage({ params }: { params: Promise<{ eventId: string; token: string }> }) {
   const { eventId, token } = await params;
@@ -35,17 +41,15 @@ export default async function StaffInvitePage({ params }: { params: Promise<{ ev
   // clan-scope: global -- the event above names its own clan; this is only its name.
   const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { name: true } });
   const user = await verifyUser();
-  const money = invite.role === 'treasurer';
+  const job = JOBS[invite.role] ?? JOBS.editor;
   return (
     <div className="mx-auto max-w-lg rounded-xl border border-card-border bg-card-bg p-6 sm:p-8">
       <p className="text-sm text-text-muted">{clan?.name ?? 'A clan'} asked you to help run</p>
       <h1 className="mt-1 break-words text-2xl font-bold">{event.name}</h1>
       <div className="mt-5 rounded-lg border border-card-border bg-brown-dark/50 p-4">
-        <p className="font-semibold text-gold">{money ? 'Board treasurer' : 'Board editor'}</p>
+        <p className="font-semibold text-gold">{job.name}</p>
         <p className="mt-1 text-sm text-text-muted">
-          {money
-            ? 'You collect this event\u2019s sign-up fees and pay out its prizes.'
-            : 'You build and edit this event\u2019s tiles.'}{' '}
+          {job.does}{' '}
           Only on this event. You do not join the clan.
         </p>
       </div>

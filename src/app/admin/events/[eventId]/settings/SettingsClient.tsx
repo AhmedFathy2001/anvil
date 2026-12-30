@@ -36,6 +36,8 @@ interface Props {
   tierBands?: TierBand[];
   /** The gear prices in force, in one line; absent hides the setting. */
   gearPrices?: string;
+  /** The viewer may change settings and is no admin (lib/eventSettingsAccess): no type, size or starting it. */
+  limited?: boolean;
 }
 
 /**
@@ -45,7 +47,7 @@ interface Props {
  * the event's home, next to the state they change. What lives here is the stuff you set up front
  * and revisit rarely: shape, schedule, when tiles open, who can edit, and the dangerous corner.
  */
-export default function SettingsClient({ event, tiles, section, tierBands, gearPrices }: Props) {
+export default function SettingsClient({ event, tiles, section, tierBands, gearPrices, limited = false }: Props) {
   const router = useRouter();
   const [currentEvent, setCurrentEvent] = useState(event);
   // A panel's save refreshes the page: take what the server now has, or the panels go on comparing
@@ -96,7 +98,7 @@ export default function SettingsClient({ event, tiles, section, tierBands, gearP
   const pointsMode = isPointsMode(currentEvent.scoringMode);
   // Type can only change before the event goes live; delete is allowed before start or once it's
   // over — i.e. any time it isn't actively running. Mirrors the API gates.
-  const canChangeType = !eventStarted && !isForceEnded;
+  const canChangeType = !limited && !eventStarted && !isForceEnded;
   const canDelete = !isActive;
 
   const typeMeta = EVENT_MODES.find((m) => m.key === typeMode)!;
@@ -129,7 +131,7 @@ export default function SettingsClient({ event, tiles, section, tierBands, gearP
     // A start at or before now makes the event live the moment this saves, so say so first.
     const wasStarted = currentEvent.startDate ? new Date(currentEvent.startDate) <= new Date() : false;
     const startsNow = startDate ? new Date(startDate) <= new Date() : false;
-    if (!force && startsNow && !wasStarted && !currentEvent.forceEndedAt) {
+    if (!limited && !force && startsNow && !wasStarted && !currentEvent.forceEndedAt) {
       const go = await confirm({
         title: 'Start the event now?',
         body: 'This start time is already here, so saving makes the event live right away: members can see the board, and the start is announced in Discord if it is connected.',
@@ -513,6 +515,8 @@ export default function SettingsClient({ event, tiles, section, tierBands, gearP
                   Change type
                 </Button>
               </div>
+            ) : limited && !eventStarted ? (
+              <p className="text-xs text-text-muted mt-3">Only an admin can change the type or size.</p>
             ) : (
               <p className="text-xs text-text-muted mt-3">
                 The shape is fixed once a board goes live — changing it would rebuild the tiles underneath a
@@ -529,7 +533,7 @@ export default function SettingsClient({ event, tiles, section, tierBands, gearP
         title="Schedule"
         description={
           <>
-            When it starts and ends, in your timezone. Sign-up open and deadline dates, the payment deadline and the
+            When it starts and ends, in your timezone. Sign-up open and deadline dates{limited ? '' : ', the payment deadline'} and the
             captains deadline are under{' '}
             <ClanLink href={`/admin/events/${event.id}/settings#signup-dates`} className="text-gold hover:underline underline-offset-2">
               Sign-ups
@@ -549,6 +553,7 @@ export default function SettingsClient({ event, tiles, section, tierBands, gearP
                 setEndDate(endIso);
               }}
               allowOpenEnded
+              startNow={!limited}
             />
             <p className="text-xs text-text-muted mt-2">
               Times are in your local timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
@@ -687,7 +692,7 @@ export default function SettingsClient({ event, tiles, section, tierBands, gearP
           board with neither (a points board showing everything) sets it here. */}
       {!openingView && opensHere && (
         <div id="opening" className="scroll-mt-28 rounded-xl">
-          <RevealRulesPanel event={currentEvent} tiles={tiles} />
+          <RevealRulesPanel event={currentEvent} tiles={tiles} canOpenNow={!limited} />
         </div>
       )}
 
@@ -703,7 +708,7 @@ export default function SettingsClient({ event, tiles, section, tierBands, gearP
             <ExtraScoringPanel event={currentEvent} />
             {tiersHere && tierBands && (
               <div id="tier-bonus" className="scroll-mt-28 rounded-xl">
-                <TierBonusPanel event={currentEvent} tierBands={tierBands} />
+                <TierBonusPanel event={currentEvent} tierBands={tierBands} clanRules={!limited} />
               </div>
             )}
           </div>

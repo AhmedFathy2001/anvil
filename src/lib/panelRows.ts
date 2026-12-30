@@ -9,7 +9,7 @@
 //   {t:'rowsreact', feeds:[id…], id, gz, gold, sad, sit, who?, mine…?}  a row's reaction counts (lib/reactionPushWire)
 
 import { raceTileHiddenFromOthers } from '@/lib/raceHideAheadDb';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanMemberships, clanStaff, hosts, completions, eventEditors, eventParticipants, events, moments, teams, tiles, users } from '@/db/schema';
@@ -119,7 +119,7 @@ export async function eventTeamChatStaffUserIds(eventId: number): Promise<number
   if (!ev) return [];
   const [staff, grants] = await Promise.all([
     db.select({ userId: clanStaff.userId, role: clanStaff.role }).from(clanStaff).where(eq(clanStaff.clanId, ev.clanId)),
-    db.select({ userId: eventEditors.userId }).from(eventEditors).where(eq(eventEditors.eventId, eventId)),
+    db.select({ userId: eventEditors.userId }).from(eventEditors).where(and(eq(eventEditors.eventId, eventId), ne(eventEditors.role, 'settings'))),
   ]);
   return teamChatStaffListeners(staff, grants.map((g) => g.userId));
 }

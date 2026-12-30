@@ -16,7 +16,7 @@ import { isCreatorSpace } from '@/lib/creatorSpaces';
 export default async function EventsTabs() {
   const [session, clan] = await Promise.all([verifyUser(), requireClan()]);
   const access: AdminAccess | null = session
-    ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, canCreateEvents: session.canCreateEvents, treasurerScope: session.treasurerScope }
+    ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, canCreateEvents: session.canCreateEvents, treasurerScope: session.treasurerScope, settingsScope: session.settingsScope }
     : null;
   const can = (href: string) => redirectFor(href, access) === null;
   const creator = isCreatorSpace(clan);

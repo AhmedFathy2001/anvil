@@ -4,6 +4,7 @@ import SaveAsPresetButton from '@/components/SaveAsPresetButton';
 import StreamOverlayCard from '@/app/admin/dashboard/StreamOverlayCard';
 import { eventAxes } from '@/lib/eventAxes';
 import { clientEvent } from '@/lib/clientRows';
+import { atLeast } from '@/lib/clanRoles';
 import { cohostsForEvent } from '@/lib/coHost';
 import { settlementForEvent } from '@/lib/coHostSettlement';
 import { eventHasStarted } from '@/lib/completionGate';
@@ -45,6 +46,8 @@ import TerritorySettingsPanel from '../TerritorySettingsPanel';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import EliminationSettingsPanel from '../EliminationSettingsPanel';
 import SnakesSettingsPanel from '../SnakesSettingsPanel';
+import RaceRulesPanel from '../RaceRulesPanel';
+import { raceRulesProps } from '../raceRulesProps';
 import RegionUnlocksPanel from '../RegionUnlocksPanel';
 import MonthEndPanel from '@/components/MonthEndPanel';
 import { isLadderFormat } from '@/lib/utils';
@@ -74,7 +77,7 @@ export function EventSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
           initialBannerPosition={event.bannerPosition ?? null}
         />
       </div>
-      <SettingsClient event={clientEvent(event)} tiles={tiles} section="event" />
+      <SettingsClient event={clientEvent(event)} tiles={tiles} section="event" limited={!s.isAdmin} />
     </>
   );
 }
@@ -94,6 +97,7 @@ export function ModeSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
           event={event}
           // Each region's row shows its challenge's icon and how it is won (lib/tileIcons, lib/competeRules).
           tiles={tiles.filter((t) => !t.mission && t.parentTileId == null).map((t) => ({ id: t.id, label: t.label, position: t.position, icon: deriveTileIcon(t), compete: t.compete }))}
+          tileLinks={s.isAdmin || !!s.session?.canEditTiles}
         />
       )}
       {mode === 'elimination' && <EliminationSettingsPanel event={event} tiles={squares} />}
@@ -109,18 +113,30 @@ export async function BoardSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
   const tierBands = event.scoringMode === 'points' ? await getTierBands(event.clanId) : undefined;
   // Gear budgets are tiles' (lib/gearPrices): a weekly competition and a goals board have none to price.
   let gearPrices: string | undefined;
-  if (!s.kind.weekly && !s.kind.goals) {
+  if (s.isAdmin && !s.kind.weekly && !s.kind.goals) {
     const [clan, own] = await Promise.all([currentGearPrices(event.clanId, null), currentGearPrices(event.clanId, event.id)]);
     gearPrices = [clan.length ? `${clan.length} set by your clan` : '', own.length ? `${own.length} just for this event` : ''].filter(Boolean).join(', ') || 'Market prices only';
   }
-  const settings = <SettingsClient event={clientEvent(event)} tiles={tiles} section="board" tierBands={tierBands} gearPrices={gearPrices} />;
+  const settings = <SettingsClient event={clientEvent(event)} tiles={tiles} section="board" tierBands={tierBands} gearPrices={gearPrices} limited={!s.isAdmin} />;
+  // A tile race's own rules sit in the Board & rules drawer for an admin (BoardRules); this is their only place for anyone else.
+  const race = !s.isAdmin && event.format === 'tilerace' ? await raceRulesProps(event, s.session) : null;
   // Point Hunt only (lib/regionUnlocks): a plain points task list, not a game mode or a drip-feed board.
   // Shown while on even if the board later changed type, so it can be switched off.
   const regions = modeKeyFor(event.format, event.scoringMode, event.rules) === 'leagues' || !!parseEventRules(event.rules).regionUnlocks;
-  const ladder = isLadderFormat(event.format);
-  if (!regions && !ladder) return settings;
+  // The month's winner gets a Discord role, which is an admin's to hand out.
+  const ladder = s.isAdmin && isLadderFormat(event.format);
+  if (!regions && !ladder && !race) return settings;
   return (
     <>
+      {race && (
+        <div id="race-rules" className="scroll-mt-28 rounded-xl">
+          {race.eventStarted ? (
+            <p className="text-sm text-text-muted">The race has started, so only an admin can change what happens at a fork, easier options and hidden tiles.</p>
+          ) : (
+            <RaceRulesPanel {...race} />
+          )}
+        </div>
+      )}
       {settings}
       {regions && <RegionUnlocksPanel event={clientEvent(event)} />}
       {ladder && (
@@ -215,6 +231,7 @@ export async function SignupsSection({ s }: { s: Loaded }) {
       {solo && <span id="tab-joining" aria-hidden />}
       <JoinStepsCard
         eventId={id}
+        limited={!s.isAdmin}
         event={{
           signupsEnabled: event.signupsEnabled,
           signupsAutoApprove: event.signupsAutoApprove,
@@ -230,7 +247,8 @@ export async function SignupsSection({ s }: { s: Loaded }) {
         eventId={id}
         initialSignups={event.signupsEnabled !== false}
         initialStraightIn={event.signupsAutoApprove}
-        waitingIds={waiting.map((w) => w.id)}
+        // Letting people in is on Sign-ups, not part of this job.
+        waitingIds={s.isAdmin ? waiting.map((w) => w.id) : []}
         placement={solo || eventAxes(event).competitors === 'individuals' ? 'individual' : 'draft_pool'}
         started={started}
       />
@@ -238,9 +256,9 @@ export async function SignupsSection({ s }: { s: Loaded }) {
           and how to give the board teams after all is one line. */}
       {solo && (
         <>
-          <CharactersPerPerson event={event} />
+          <CharactersPerPerson event={event} fees={s.isAdmin} />
           <OneLineSetting id="placement" title="How teams are made" value="No teams: everyone plays solo">
-            <TeamsMade event={event} anchored />
+            <TeamsMade event={event} anchored limited={!s.isAdmin} />
           </OneLineSetting>
         </>
       )}
@@ -258,30 +276,29 @@ export async function SignupsSection({ s }: { s: Loaded }) {
         </SettingsCard>
       )}
       {/* What the form asks, and this board's own questions (they were on the Sign-ups page). */}
-      {s.isAdmin && (
-        <div id="signup-form" className="scroll-mt-28 space-y-6 rounded-xl">
-          <SignupFieldsCard eventId={id} />
-          <SurveyClient eventId={id} stage="signup" ended={false} initialQuestions={signupQuestions} responseCount={0} templates={[]} />
-        </div>
-      )}
-      <EntryFeePanel
+      <div id="signup-form" className="scroll-mt-28 space-y-6 rounded-xl">
+        <SignupFieldsCard eventId={id} />
+        <SurveyClient eventId={id} stage="signup" ended={false} initialQuestions={signupQuestions} responseCount={0} templates={[]} />
+      </div>
+      {s.isAdmin && <EntryFeePanel
         eventId={id}
         initialFee={event.signupFee}
         initialGuestFee={event.guestSignupFee}
         initialAddedPool={event.addedPrizePool}
         initialPaymentDeadline={event.paymentDeadline}
         creator={kind.creator}
-      />
+      />}
     </>
   );
 }
 
 /** How players are put on teams. `anchored`: whatever draws it already carries #placement. */
-function TeamsMade({ event, anchored }: { event: Loaded['event']; anchored?: boolean }) {
+function TeamsMade({ event, anchored, limited }: { event: Loaded['event']; anchored?: boolean; limited: boolean }) {
   return (
     <TeamsMadePanel
       eventId={event.id}
       anchored={anchored}
+      limited={limited}
       initial={{ placement: placementOf(event), teamCount: event.teamCount, teamCap: event.teamCap, teamChoice: parseEventRules(event.rules).teamChoice }}
       perClan={event.teamFormation === 'per_clan'}
       lockedWhy={
@@ -296,11 +313,12 @@ function TeamsMade({ event, anchored }: { event: Loaded['event']; anchored?: boo
 }
 
 /** How many of a person's characters may enter: under Teams, or under Sign-ups on a solo board. */
-function CharactersPerPerson({ event }: { event: Loaded['event'] }) {
+function CharactersPerPerson({ event, fees }: { event: Loaded['event']; fees: boolean }) {
   return (
     <div id="accounts" className="scroll-mt-28 rounded-xl">
       <AccountsPanel
         eventId={event.id}
+        fees={fees}
         initialMax={event.maxAccountsPerPerson}
         initialSlot={event.accountSlotMode === 'per-account' ? 'per-account' : 'per-person'}
         started={eventHasStarted(event) || !!event.forceEndedAt}
@@ -316,8 +334,8 @@ function CharactersPerPerson({ event }: { event: Loaded['event'] }) {
 export function JoiningSection({ s }: { s: Loaded }) {
   return (
     <>
-      <TeamsMade event={s.event} />
-      <CharactersPerPerson event={s.event} />
+      <TeamsMade event={s.event} limited={!s.isAdmin} />
+      <CharactersPerPerson event={s.event} fees={s.isAdmin} />
     </>
   );
 }
@@ -398,8 +416,7 @@ function ordinalPlace(n: number): string {
 
 /** The board's event chat, team-chat privacy, pausing it and the in-game drops feed. */
 export function ChatSection({ s }: { s: Loaded }) {
-  if (!s.isAdmin) return <p className="text-sm text-text-muted">Chat is set by the {s.kind.creator ? 'space' : 'clan'}&rsquo;s admins.</p>;
-  return <ChatSettingsPanel eventId={s.id} creator={s.kind.creator} />;
+  return <ChatSettingsPanel eventId={s.id} creator={s.kind.creator} moderates={atLeast(s.session?.role, 'moderator')} />;
 }
 
 /** A clan's board staff: one job on this board for someone who shouldn't have it everywhere. */

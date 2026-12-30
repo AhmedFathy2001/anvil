@@ -61,8 +61,7 @@ export default async function CohostedEventPage({ params }: { params: Promise<{ 
         <ClanLink href="/admin/events" className="text-sm text-text-muted hover:text-gold">← All events</ClanLink>
         <h1 className="mt-1 text-2xl font-bold text-gold">{event.name}</h1>
         <p className="text-sm text-text-muted">
-          Co-hosted with <b className="text-foreground">{hostName}</b>. The host runs the event itself — dates, draft,
-          teams and who can enter. This page is your clan’s part of it.
+          Co-hosted with <b className="text-foreground">{hostName}</b>. The host runs the event itself{seat.staffCanEditSettings ? ', and lets your staff change the event’s settings' : ' — dates, draft, teams and who can enter'}. This page is your clan’s part of it.
         </p>
       </div>
 
@@ -87,6 +86,13 @@ export default async function CohostedEventPage({ params }: { params: Promise<{ 
             <p className="text-sm text-text-muted">
               Only {hostName} edits the tiles on this one{access.suggest !== 'nobody' ? ', but you can suggest some below' : ''}.
             </p>
+          )}
+          {seat.staffCanEditSettings && (
+            <div className="mt-2">
+              <ClanLink href={clanPathOf({ slug: hostSlug, kind: hostKind }, `/admin/events/${id}/settings`)} className="text-sm font-semibold text-gold hover:underline">
+                Change the event&rsquo;s settings →
+              </ClanLink>
+            </div>
           )}
           <div className="mt-2">
             <ClanLink href={`/events/${id}`} className="text-sm text-text-muted hover:text-gold">View the board →</ClanLink>

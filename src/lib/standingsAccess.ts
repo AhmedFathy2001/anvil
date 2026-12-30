@@ -5,7 +5,7 @@
 // curtain is up (every 'live' board, and every hidden one once it lifts) nothing below touches the
 // database, so a normal board pays nothing for this.
 
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanRoster, eventEditors, eventParticipants, teams, teamStaff, users } from '@/db/schema';
@@ -44,7 +44,8 @@ export async function isStandingsStaff(event: { id: number; clanId: number }, us
   }
 
   const boardGrant = await db.query.eventEditors.findFirst({
-    where: and(eq(eventEditors.eventId, event.id), eq(eventEditors.userId, userId)),
+    // Not the settings job: setting an event up shows nobody the scores.
+    where: and(eq(eventEditors.eventId, event.id), eq(eventEditors.userId, userId), ne(eventEditors.role, 'settings')),
     columns: { id: true },
   });
   if (boardGrant) return true;

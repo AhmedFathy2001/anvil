@@ -3643,7 +3643,7 @@ const it: PartialGuideDict = {
         },
       ],
       outro:
-        'Sotto il ruolo in **Staff & roles** ci sono tre caselle, per chiunque sia sotto admin, compresi i membri semplici. **Can edit board tiles** apre **Edit** nella scheda Board di ogni board, e la libreria dei compiti. **Can create events** aggiunge **New event**: creano una board e ne riempiono le caselle, mentre impostazioni, squadre e iscrizioni restano agli admin. **Can write guides** permette di scrivere le guide del clan. Gli admin le hanno già tutte e tre.',
+        'Sotto il ruolo in **Staff & roles** ci sono quattro caselle, per chiunque sia sotto admin, compresi i membri semplici. **Can edit board tiles** apre **Edit** nella scheda Board di ogni board, e la libreria dei compiti. **Can create events** aggiunge **New event**: creano una board e ne riempiono le caselle, mentre impostazioni, squadre e iscrizioni restano agli admin. **Can change event settings** apre le impostazioni di ogni evento: aspetto, date, iscrizioni, squadre, regole e chat. Quote, premi, co-host, staff, il tipo di evento e chiuderlo o eliminarlo restano agli admin. **Can write guides** permette di scrivere le guide del clan. Gli admin le hanno già tutte e quattro.',
     },
 
     assign: {
@@ -3695,13 +3695,14 @@ const it: PartialGuideDict = {
     table: {
       title: 'Chi può fare cosa',
       intro:
-        'Cosa raggiunge ogni ruolo nell’area admin. “Se spuntata” indica la casella **Can edit board tiles**, **Can create events** o **Can write guides** in Staff & roles.',
+        'Cosa raggiunge ogni ruolo nell’area admin. “Se spuntata” indica la casella **Can edit board tiles**, **Can create events**, **Can change event settings** o **Can write guides** in Staff & roles.',
       areaLabel: 'Area',
       columns: ['Proprietario', 'Admin', 'Tesoriere', 'Moderatore', 'Membro'],
       rows: [
         { area: 'Dashboard', cells: ['Sì', 'Sì', 'Sì', 'Sì', 'No'] },
         { area: 'Creare un nuovo evento', cells: ['Sì', 'Sì', 'Se spuntata', 'Se spuntata', 'Se spuntata'] },
         { area: 'Eventi: modificare, squadre, iscrizioni, avvio', cells: ['Sì', 'Sì', 'No', 'No', 'No'] },
+        { area: 'Impostazioni evento: aspetto, date, iscrizioni, squadre, regole, chat', cells: ['Sì', 'Sì', 'Se spuntata', 'Se spuntata', 'Se spuntata'] },
         { area: 'Caselle delle board e Task library', cells: ['Sì', 'Sì', 'Se spuntata', 'Se spuntata', 'Se spuntata'] },
         { area: 'Prove da controllare', cells: ['Sì', 'Sì', 'Sì', 'Sì', 'No'] },
         { area: 'Competizioni settimanali', cells: ['Sì', 'Sì', 'Sì', 'Sì', 'No'] },
@@ -3738,6 +3739,10 @@ const it: PartialGuideDict = {
         {
           term: 'Editor della board',
           body: 'costruisce e modifica le caselle di quella board. Si assegna in **Settings** → **Staff** → **Board staff** dell’evento, oppure con **Boards…** tra le azioni di una persona in Staff & roles. Un membro che ne ha uno vede solo le sue board nell’area admin.',
+        },
+        {
+          term: 'Editor delle impostazioni',
+          body: 'cambia aspetto, date, iscrizioni, squadre, regole e chat di quell’evento, e nient’altro su soldi, co-host o staff. Si assegna nello stesso punto, da solo o accanto a **Board editor**.',
         },
         {
           term: 'Tesoriere della board',

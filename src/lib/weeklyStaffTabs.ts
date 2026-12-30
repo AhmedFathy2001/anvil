@@ -30,6 +30,7 @@ export async function weeklyStaffTabs(competitionId: number, session: UserPayloa
     canEditGuides: session.canEditGuides,
     canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
+    settingsScope: session.settingsScope,
   };
   if (redirectFor(base, access) !== null) return null;
   // The host clan's own competition only: getWeeklyRow is scoped to the clan.

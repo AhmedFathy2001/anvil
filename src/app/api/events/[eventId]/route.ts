@@ -25,7 +25,9 @@ import { START_HOLD_STEP_MS } from '@/lib/startHoldRules';
 import { writtenTile } from '@/lib/writtenTiles';
 import { deleteOwnedFiles, eventMediaUrls } from '@/lib/eventMediaRetention';
 import { cleanEventImageUrl } from '@/lib/eventImage';
-import { verifyAdmin, verifyUser, verifyTileEditorForEvent } from '@/lib/auth';
+import { verifyAdmin, verifyEventSettings, verifyUser, verifyTileEditorForEvent } from '@/lib/auth';
+import { settingsChangeFor } from '@/lib/eventSettingsAccess';
+import { clientEvent } from '@/lib/clientRows';
 import { mayChangeStaffHide } from '@/lib/raceHideAheadDb';
 import { tilesForViewer } from '@/lib/tilesForViewer';
 import { notifyBoardRevealed, notifyEventForceEnd, notifyEventStart } from '@/lib/discord';
@@ -127,7 +129,7 @@ export async function PATCH(
   const isAdmin = await verifyAdmin();
   const { eventId } = await params;
   const id = parseInt(eventId, 10);
-  const body = await request.json();
+  let body = await request.json();
   // A GOALS board (lib/goalBoards) keeps its shape: one player, its character, no sign-ups. Its name,
   // deadline and rules (game modes) change here; who may enter, its type and its teams never do.
   if (isGoalsHost(clan) && body && typeof body === 'object') {
@@ -136,7 +138,15 @@ export async function PATCH(
     const fixed = ['format', 'scoringMode', 'boardSize', 'boardCols', 'entry', 'entryGates', 'visibility', 'teamPlacement', 'teamFormation', 'teamCount', 'teamCap', 'openToViewers', 'advertised', 'inviteToken', 'signupOpensAt', 'signupDeadline', 'maxAccountsPerPerson'];
     if (fixed.some((k) => k in body)) return NextResponse.json({ error: 'A goals board keeps its one player and no sign-ups.' }, { status: 400 });
   }
-  if (!isAdmin) {
+  const holdsSettings = !isAdmin && !!(await verifyEventSettings(id));
+  if (holdsSettings) {
+    // "Can change event settings": a part of this route (lib/eventSettingsAccess).
+    const target = await eventForRequest(request, id);
+    if (!target) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    const change = settingsChangeFor(body, target, Date.now());
+    if (!change.ok) return NextResponse.json({ error: change.error }, { status: 403 });
+    body = change.body;
+  } else if (!isAdmin) {
     // THE RACE'S OWN BOARD RULES are part of building the board (what happens at a fork, hidden
     // tiles, easier options and lifelines), and the people who build it are its tile editors: the
     // map offered them these switches and this route then refused every one. So an editor of THIS
@@ -1017,7 +1027,8 @@ export async function PATCH(
     }).catch(() => {});
   }
 
-  return NextResponse.json(updated);
+  // The row carries the event's invite secret; only an admin gets it whole.
+  return NextResponse.json(isAdmin ? updated : clientEvent(updated));
 }
 
 /** What to look at before this event goes live: what stops it, and what is only worth a second look. */

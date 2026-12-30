@@ -3643,7 +3643,7 @@ const ptBr: PartialGuideDict = {
         },
       ],
       outro:
-        'Três caixas ficam abaixo do cargo em Staff & roles, para quem está abaixo de admin, inclusive membros comuns. **Can edit board tiles** libera **Edit** na aba Board de todo quadro e a Task library. **Can create events** adiciona **New event**: criam um quadro e preenchem as casas, enquanto configurações, times e inscrições ficam com os admins. **Can write guides** permite escrever os guias do clã. Admins já têm as três.',
+        'Quatro caixas ficam abaixo do cargo em Staff & roles, para quem está abaixo de admin, inclusive membros comuns. **Can edit board tiles** libera **Edit** na aba Board de todo quadro e a Task library. **Can create events** adiciona **New event**: criam um quadro e preenchem as casas, enquanto configurações, times e inscrições ficam com os admins. **Can change event settings** libera as configurações de cada evento: aparência, datas, inscrições, times, regras e chat. Taxas, prêmios, co-hosts, staff, o tipo de evento e encerrar ou excluir ficam com os admins. **Can write guides** permite escrever os guias do clã. Admins já têm as quatro.',
     },
 
     assign: {
@@ -3695,13 +3695,14 @@ const ptBr: PartialGuideDict = {
     table: {
       title: 'Quem pode fazer o quê',
       intro:
-        'O que cada papel alcança na área administrativa. “Se marcado” quer dizer a caixa **Can edit board tiles**, **Can create events** ou **Can write guides** em Staff & roles.',
+        'O que cada papel alcança na área administrativa. “Se marcado” quer dizer a caixa **Can edit board tiles**, **Can create events**, **Can change event settings** ou **Can write guides** em Staff & roles.',
       areaLabel: 'Área',
       columns: ['Dono', 'Admin', 'Tesoureiro', 'Moderador', 'Membro'],
       rows: [
         { area: 'Painel', cells: ['Sim', 'Sim', 'Sim', 'Sim', 'Não'] },
         { area: 'Criar um novo evento', cells: ['Sim', 'Sim', 'Se marcado', 'Se marcado', 'Se marcado'] },
         { area: 'Eventos: editar, times, inscrições, lançar', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
+        { area: 'Configurações do evento: aparência, datas, inscrições, times, regras, chat', cells: ['Sim', 'Sim', 'Se marcado', 'Se marcado', 'Se marcado'] },
         { area: 'Casas do tabuleiro e a Task library', cells: ['Sim', 'Sim', 'Se marcado', 'Se marcado', 'Se marcado'] },
         { area: 'Provas para conferir', cells: ['Sim', 'Sim', 'Sim', 'Sim', 'Não'] },
         { area: 'Competições semanais', cells: ['Sim', 'Sim', 'Sim', 'Sim', 'Não'] },
@@ -3738,6 +3739,10 @@ const ptBr: PartialGuideDict = {
         {
           term: 'Editor do tabuleiro',
           body: 'monta e edita as casas daquele tabuleiro. Dada em **Settings** do evento → **Staff** → **Board staff**, ou com **Boards…** nas ações da pessoa em Staff & roles. Um membro com essa função só vê os tabuleiros dele na área administrativa.',
+        },
+        {
+          term: 'Editor de configurações',
+          body: 'monta e edita a aparência, as datas, as inscrições, os times, as regras e o chat daquele evento, e nada sobre o dinheiro, os co-hosts ou o staff. Dada no mesmo lugar, sozinha ou junto com **Board editor**.',
         },
         {
           term: 'Tesoureiro do tabuleiro',

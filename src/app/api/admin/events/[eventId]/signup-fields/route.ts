@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { events } from '@/db/schema';
-import { verifyAdminOrModerator } from '@/lib/auth';
+import { verifyAdminOrModerator, verifyEventSettings } from '@/lib/auth';
 import { requireEventForPage } from '@/lib/eventScope';
 import { DEFAULT_SIGNUP_FIELDS, parseEventRules, parseSignupFields, type SignupFields } from '@/lib/eventRules';
 import { refusePractice } from '@/lib/practiceGuard';
@@ -21,7 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
   const id = Number((await params).eventId);
-  if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  if (!(await verifyAdminOrModerator()) && !(await verifyEventSettings(id))) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   const event = await requireEventForPage(id);
   return NextResponse.json({ fields: parseEventRules(event.rules).signupFields });
 }
@@ -31,7 +31,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
   const id = Number((await params).eventId);
-  if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  if (!(await verifyAdminOrModerator()) && !(await verifyEventSettings(id))) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   const event = await requireEventForPage(id);
 
   const body = (await request.json().catch(() => null)) as { fields?: unknown } | null;

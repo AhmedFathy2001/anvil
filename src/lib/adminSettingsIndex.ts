@@ -1211,6 +1211,15 @@ const DETAILS: readonly SettingEntry[] = [
     minRole: 'admin',
   },
   {
+    id: 'people-event-settings',
+    label: 'Can change event settings',
+    description: 'Let someone set up events (look, dates, sign-ups, teams, rules, chat) without the money, the co-hosts or an admin seat.',
+    keywords: ['event settings', 'settings editor', 'edit event', 'change dates', 'event manager', 'permission'],
+    href: '/admin/people/staff',
+    section: 'People → Staff & roles',
+    minRole: 'admin',
+  },
+  {
     id: 'people-guide-writer',
     label: 'Can write guides',
     description: 'Let a member write and edit the clan’s guides without a staff role.',

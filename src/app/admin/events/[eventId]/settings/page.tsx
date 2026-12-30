@@ -1,8 +1,11 @@
 import { SettingsPane } from './SettingsTabs';
 import ClanLink from '@/components/ClanLink';
 import MovedSettingRedirect from './MovedSettingRedirect';
-import { tabHref, tabsFor, type SettingsTab } from '@/lib/eventSettingsTabs';
-import { boardTiles, loadSettings } from './load';
+import { holderTabsFor, tabHref, tabsFor, type SettingsTab } from '@/lib/eventSettingsTabs';
+import { redirect } from 'next/navigation';
+import { verifyEventSettings } from '@/lib/auth';
+import { clanHref } from '@/lib/clanPath';
+import { boardTiles, loadSettings, settingsTiles } from './load';
 import {
   AccessSection,
   JoiningSection,
@@ -34,39 +37,46 @@ export default async function EventSettingsPage({
   searchParams: Promise<{ uninvited?: string }>;
 }) {
   const s = await loadSettings((await params).eventId);
-  const { id, kind } = s;
+  const { id, kind, isAdmin } = s;
+  // The admin gate lets a settings job open some event's Settings; this asks whether it is this one.
+  if (!isAdmin && !(await verifyEventSettings(id))) redirect(await clanHref('/admin/events'));
   // Clans the create form could not invite: a typo, or the multi-clan plan gate. The create form
   // lands here; the fix is in Entry & co-hosts.
   const uninvited = ((await searchParams).uninvited ?? '')
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
-  const tiles = await boardTiles(id);
+  const tiles = isAdmin ? await boardTiles(id) : await settingsTiles(s.event);
 
-  const body: Record<SettingsTab, React.ReactNode> = {
+  const body: Partial<Record<SettingsTab, React.ReactNode>> = {
     event: <EventSection s={s} tiles={tiles} />,
     mode: <ModeSection s={s} tiles={tiles} />,
     board: <BoardSection s={s} tiles={tiles} />,
     rules: <RulesSection s={s} />,
-    access: <AccessSection s={s} />,
     // Prizes sit with the fee that pays for them; #tab-prizes (old links) still opens this section.
     signups: (
       <>
         <span id="tab-prizes" aria-hidden />
         <SignupsSection s={s} />
-        <PrizesSection s={s} />
+        {isAdmin && <PrizesSection s={s} />}
       </>
     ),
     joining: <JoiningSection s={s} />,
     chat: <ChatSection s={s} />,
-    staff: <StaffSection s={s} />,
-    stream: <StreamSection s={s} />,
-    more: <MoreSection s={s} tiles={tiles} />,
+    ...(isAdmin
+      ? {
+          access: <AccessSection s={s} />,
+          staff: <StaffSection s={s} />,
+          stream: <StreamSection s={s} />,
+          more: <MoreSection s={s} tiles={tiles} />,
+        }
+      : {}),
   };
 
   return (
     <>
-      <MovedSettingRedirect eventId={id} goals={!!kind.goals} />
+      {/* For anyone but an admin the moved settings are on this page. */}
+      {isAdmin && <MovedSettingRedirect eventId={id} goals={!!kind.goals} />}
       {uninvited.length > 0 && (
         <div className="rounded-xl border border-accent-red/40 bg-accent-red/10 p-4">
           <div className="text-[14px] font-semibold text-accent-red">
@@ -81,7 +91,7 @@ export default async function EventSettingsPage({
           </div>
         </div>
       )}
-      {tabsFor(kind).map((t) => (
+      {(isAdmin ? tabsFor(kind) : holderTabsFor(kind)).map((t) => (
         <SettingsPane key={t.key} tab={t.key} id={tabHref(id, t.key).split('#')[1] ?? 'tab-event'} labelledBy={`h-${t.key}`}>
           <header>
             <h2 id={`h-${t.key}`} className="flex items-center gap-2 text-xl font-bold">
@@ -93,7 +103,7 @@ export default async function EventSettingsPage({
           {body[t.key]}
         </SettingsPane>
       ))}
-      <ElsewhereNote id={id} creator={kind.creator} />
+      {isAdmin && <ElsewhereNote id={id} creator={kind.creator} />}
     </>
   );
 }

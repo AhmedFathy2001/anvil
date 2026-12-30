@@ -1,4 +1,5 @@
 import { db } from '@/db';
+import { isBoardRole, type BoardRole } from '@/lib/eventEditors';
 import { accounts, clanMemberships, clanRoster, clanStaff, eventEditors, eventSignups, events, users } from '@/db/schema';
 import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { clanSeat, rosterClanSeat } from '@/lib/seatScope';
@@ -27,6 +28,8 @@ export interface PersonWithCharacters {
   canEditGuides: boolean;
   /** May start new events — clan_staff.can_create_events, which counts only beside canEditTiles. */
   canCreateEvents: boolean;
+  /** May change every event's settings (lib/eventSettingsAccess). Admins may anyway. */
+  canEditSettings: boolean;
   isOwner: boolean;
   /**
    * Set when their seat here is a BOARD grant rather than a clan role — 'editor' or 'treasurer' with
@@ -35,7 +38,7 @@ export interface PersonWithCharacters {
    */
   boardScoped: 'editor' | 'treasurer' | null;
   /** The boards of THIS clan they hold a grant on, and which job. */
-  boards: { eventId: number; name: string; role: 'editor' | 'treasurer' }[];
+  boards: { eventId: number; name: string; role: BoardRole }[];
   banned: boolean;
   createdAt: string;
   /** Signed in with Discord. The id itself never leaves the server (lib/staffSight). */
@@ -84,6 +87,7 @@ export async function getPeopleWithCharacters(clanId: number): Promise<PersonWit
       canEditTiles: clanStaff.canEditTiles,
       canEditGuides: clanStaff.canEditGuides,
       canCreateEvents: clanStaff.canCreateEvents,
+      canEditSettings: clanStaff.canEditSettings,
       editorScope: clanStaff.editorScope,
       treasurerScope: clanStaff.treasurerScope,
       banned: users.banned,
@@ -165,7 +169,7 @@ export async function getPeopleWithCharacters(clanId: number): Promise<PersonWit
   const boardsBy = new Map<number, PersonWithCharacters['boards']>();
   for (const g of grantRows) {
     const list = boardsBy.get(g.userId) ?? [];
-    list.push({ eventId: g.eventId, name: g.name, role: g.role === 'treasurer' ? 'treasurer' : 'editor' });
+    list.push({ eventId: g.eventId, name: g.name, role: isBoardRole(g.role) ? g.role : 'editor' });
     boardsBy.set(g.userId, list);
   }
 
@@ -186,6 +190,7 @@ export async function getPeopleWithCharacters(clanId: number): Promise<PersonWit
     canEditTiles: u.canEditTiles === true,
     canEditGuides: u.canEditGuides === true,
     canCreateEvents: u.canCreateEvents === true && u.canEditTiles === true,
+    canEditSettings: u.canEditSettings === true,
     isOwner: u.role === 'owner',
     banned: !!u.banned,
     characters: playerId != null ? byPerson.get(playerId) ?? [] : [],

@@ -21,7 +21,7 @@ export default async function ClanEventsPage({ searchParams }: { searchParams: P
   const session = await verifyUser();
   const onEvents =
     !!session &&
-    redirectFor('/admin/events', { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, canCreateEvents: session.canCreateEvents, treasurerScope: session.treasurerScope }) === null;
+    redirectFor('/admin/events', { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, canCreateEvents: session.canCreateEvents, treasurerScope: session.treasurerScope, settingsScope: session.settingsScope }) === null;
   if (onEvents) {
     return (
       <div>

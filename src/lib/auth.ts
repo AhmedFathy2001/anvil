@@ -8,7 +8,7 @@ import { cache } from 'react';
 import { atLeast, hasPlatformRole, holdsModeratorTier, type ClanRole } from '@/lib/clanRoles';
 import { LAB_DUMMY_LOGIN } from '@/lib/labRules';
 import { clanGrant } from '@/lib/clanGrants';
-import { cohostBoardEventIds, grantedCohostedEventIds } from '@/lib/eventEditors';
+import { cohostBoardEventIds, grantedCohostedEventIds, settingsEventIdsForUser } from '@/lib/eventEditors';
 import { liveActAs } from '@/lib/actAs';
 import { currentClan } from '@/lib/clanContext';
 import crypto from 'crypto';
@@ -165,6 +165,9 @@ export interface UserPayload {
   canEditGuides: boolean;
   // May start a new event here (lib/clanGrants); running it stays with admins.
   canCreateEvents: boolean;
+  // Whose event settings they may change here: every event's, only the ones they were named on (or
+  // co-host), or none. WHICH ones is verifyEventSettings's question.
+  settingsScope: 'none' | 'all' | 'assigned';
   // Owner OF THIS CLAN. Undemotable here, and meaningless anywhere else.
   isOwner: boolean;
   // The other axis entirely: capability over the PLATFORM, which no clan role can confer.
@@ -429,17 +432,28 @@ async function verifyUserUncached(): Promise<UserPayload | null> {
     const editsToo = boardTreasurer && !grant.canEditTiles && (boardJobs?.has('editor') ?? false);
     const asBoardEditor = boardGrant || editsToo;
 
+    // Event settings: a capability beside the role, like tile editing. Asked for by name only of
+    // people it isn't already theirs for.
+    const effectiveRole = asBoardEditor ? 'editor' : grant?.role ?? borrowed?.role ?? 'member';
+    const settingsScope: UserPayload['settingsScope'] =
+      atLeast(effectiveRole, 'admin') || grant?.canEditSettings === true
+        ? 'all'
+        : clan && !bannedHere && (await settingsEventIdsForUser(dbUser.id, clan.id)).length > 0 && !(await isBannedFromClan(clan.id, playerId))
+          ? 'assigned'
+          : 'none';
+
     return {
       userId: dbUser.id,
       playerId,
       username: typeof data.username === 'string' ? data.username : 'user',
-      role: asBoardEditor ? 'editor' : grant?.role ?? borrowed?.role ?? 'member',
+      role: effectiveRole,
       editorScope: asBoardEditor ? 'assigned' : grant?.editorScope ?? 'all',
       treasurerScope: grant?.treasurerScope ?? 'all',
       boardMoney,
       canEditTiles: grant?.canEditTiles === true || borrowed != null || asBoardEditor,
       canEditGuides: grant?.canEditGuides === true || (borrowed != null && atLeast(borrowed.role, 'admin')),
       canCreateEvents: grant?.canCreateEvents === true || (borrowed != null && atLeast(borrowed.role, 'admin')),
+      settingsScope,
       // Never. The owner seat is the one thing a borrowed grant must not confer, or an operator can
       // transfer a clan away from the person who owns it.
       isOwner: grant?.isOwner === true,
@@ -500,6 +514,19 @@ export async function verifyAdmin(): Promise<boolean> {
 export async function verifyEventCreator(): Promise<UserPayload | null> {
   const user = await verifyUser();
   return user && (atLeast(user.role, 'admin') || user.canCreateEvents) ? user : null;
+}
+
+/**
+ * Who may change THIS event's settings: an admin, someone with "Can change event settings", someone
+ * given that job on this event, or a co-host's staff the host let in. What they may change is
+ * lib/eventSettingsAccess's to say. The caller still ties the event to its clan (lib/eventScope).
+ */
+export async function verifyEventSettings(eventId: number): Promise<UserPayload | null> {
+  const user = await verifyUser();
+  if (!user || user.settingsScope === 'none') return null;
+  if (user.settingsScope === 'all') return user;
+  const clan = await currentClan();
+  return clan && (await settingsEventIdsForUser(user.userId, clan.id)).includes(eventId) ? user : null;
 }
 
 export async function verifyAdminOrModerator(): Promise<UserPayload | null> {

@@ -20,7 +20,7 @@ import type { Event } from '@/lib/types';
  *
  * Saves only its own rules key; the API merges it over the rest and logs the change.
  */
-export default function TierBonusPanel({ event, tierBands }: { event: Event; tierBands: TierBand[] }) {
+export default function TierBonusPanel({ event, tierBands, clanRules = true }: { event: Event; tierBands: TierBand[]; /** May open the clan's Rules page. */ clanRules?: boolean }) {
   const router = useRouter();
   const rules = parseEventRules(event.rules);
   const storedOn = !rules.tierBonusOff;
@@ -82,9 +82,13 @@ export default function TierBonusPanel({ event, tierBands }: { event: Event; tie
           Extra points for a team that finishes every tile in a tier. Paid once per tier, on top of the
           board, like a mission. Leave a tier blank for no bonus. The tiers are your clan&apos;s bands,
           set in{' '}
-          <ClanLink href="/admin/rules#scoring" className="text-gold hover:underline">
-            Rules, Difficulty &amp; balance
-          </ClanLink>
+          {clanRules ? (
+            <ClanLink href="/admin/rules#scoring" className="text-gold hover:underline">
+              Rules, Difficulty &amp; balance
+            </ClanLink>
+          ) : (
+            'Rules, Difficulty & balance'
+          )}
           .
         </>
       }

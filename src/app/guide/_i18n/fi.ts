@@ -3654,7 +3654,7 @@ const fi: PartialGuideDict = {
         },
       ],
       outro:
-        'Roolin alla kohdassa Staff & roles on kolme ruutua kaikille ylläpitäjän alapuolella oleville, tavalliset jäsenet mukaan lukien. **Can edit board tiles** avaa **Edit**-tilan jokaisen laudan Board-välilehdellä sekä Task library -kirjaston. **Can create events** lisää **New event** -painikkeen: he aloittavat laudan ja täyttävät sen ruudut, mutta asetukset, joukkueet ja ilmoittautumiset jäävät ylläpitäjille. **Can write guides** antaa oikeuden kirjoittaa klaanin oppaat. Ylläpitäjillä on kaikki kolme jo.',
+        'Roolin alla kohdassa Staff & roles on neljä ruutua kaikille ylläpitäjän alapuolella oleville, tavalliset jäsenet mukaan lukien. **Can edit board tiles** avaa **Edit**-tilan jokaisen laudan Board-välilehdellä sekä Task library -kirjaston. **Can create events** lisää **New event** -painikkeen: he aloittavat laudan ja täyttävät sen ruudut, mutta asetukset, joukkueet ja ilmoittautumiset jäävät ylläpitäjille. **Can change event settings** avaa jokaisen tapahtuman asetukset: ulkoasun, päivämäärät, ilmoittautumiset, joukkueet, säännöt ja chatin. Maksut, palkinnot, yhteisjärjestäjät, henkilökunta, tapahtuman tyyppi sekä lopettaminen ja poistaminen jäävät ylläpitäjille. **Can write guides** antaa oikeuden kirjoittaa klaanin oppaat. Ylläpitäjillä on kaikki neljä jo.',
     },
 
     assign: {
@@ -3706,13 +3706,14 @@ const fi: PartialGuideDict = {
     table: {
       title: 'Kuka saa tehdä mitä',
       intro:
-        'Mihin kukin rooli pääsee hallintapaneelissa. “Jos valittu” tarkoittaa Staff & roles -kohdan valintaruutua **Can edit board tiles**, **Can create events** tai **Can write guides**.',
+        'Mihin kukin rooli pääsee hallintapaneelissa. “Jos valittu” tarkoittaa Staff & roles -kohdan valintaruutua **Can edit board tiles**, **Can create events**, **Can change event settings** tai **Can write guides**.',
       areaLabel: 'Alue',
       columns: ['Omistaja', 'Ylläpitäjä', 'Rahastonhoitaja', 'Moderaattori', 'Jäsen'],
       rows: [
         { area: 'Dashboard', cells: ['Kyllä', 'Kyllä', 'Kyllä', 'Kyllä', 'Ei'] },
         { area: 'Uuden tapahtuman luonti', cells: ['Kyllä', 'Kyllä', 'Jos valittu', 'Jos valittu', 'Jos valittu'] },
         { area: 'Tapahtumat: muokkaus, joukkueet, ilmoittautumiset, käynnistys', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
+        { area: 'Tapahtuman asetukset: ulkoasu, päivämäärät, ilmoittautumiset, joukkueet, säännöt, chat', cells: ['Kyllä', 'Kyllä', 'Jos valittu', 'Jos valittu', 'Jos valittu'] },
         { area: 'Taulun ruudut ja Task library', cells: ['Kyllä', 'Kyllä', 'Jos valittu', 'Jos valittu', 'Jos valittu'] },
         { area: 'Tarkistettavat todisteet', cells: ['Kyllä', 'Kyllä', 'Kyllä', 'Kyllä', 'Ei'] },
         { area: 'Viikkokilpailut', cells: ['Kyllä', 'Kyllä', 'Kyllä', 'Kyllä', 'Ei'] },
@@ -3749,6 +3750,10 @@ const fi: PartialGuideDict = {
         {
           term: 'Taulun muokkaaja',
           body: 'rakentaa ja muokkaa sen taulun ruutuja. Annetaan tapahtuman kohdassa **Settings** → **Staff** → **Board staff**, tai henkilön toiminnoista **Boards…** Staff & roles -kohdassa. Jäsen, jolle se on annettu, näkee hallintapaneelissa vain omat taulunsa.',
+        },
+        {
+          term: 'Asetusten muokkaaja',
+          body: 'muokkaa tapahtuman ulkoasua, päivämääriä, ilmoittautumisia, joukkueita, sääntöjä ja chattia, mutta ei sen rahoja, yhteisjärjestäjiä tai henkilökuntaa. Annetaan samassa paikassa, yksin tai **Board editor** -roolin rinnalla.',
         },
         {
           term: 'Taulun rahastonhoitaja',
