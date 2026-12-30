@@ -28,7 +28,7 @@ import { clogTileGroups, clogTileItemIds, clogTileSpec } from '@/lib/clogTiles';
 import { clogItemNames } from '@/lib/clogDataset';
 import { boardActivityKeys } from '@/lib/draftCoverage';
 import { baseFightName, isSeparateFight } from '@/lib/separateFights';
-import { AWAKENED_BOSSES, BLOOD_TORVA_KIT_ID, SIGIL_CONTRACTS } from '@/lib/contentLevels';
+import { AWAKENED_BOSSES, BLOOD_TORVA_KIT_ID, SIGIL_CONTRACTS, workOf } from '@/lib/contentLevels';
 
 export type Triplet = [number, number, number]; // fast, average, slow
 export type Floor = 'anyone' | 'mid' | 'high' | 'elite';
@@ -50,6 +50,9 @@ export function scarcityDifficulty(share: number): number {
 
 // Nobody should ever be told to drop a hard tile to 2 points. A tile's suggested value is
 // clamped up to this floor by difficulty — prestige has a price regardless of throughput.
+// On a board that pays about a hundred points a tile. One that pays less has lower floors to match,
+// or ten hard tiles would take the points of everything else.
+const FLOOR_SCALE_POINTS = 100;
 const FLOOR_MIN_POINTS: Record<Floor, number> = { anyone: 5, mid: 15, high: 50, elite: 100 };
 
 // Truly tiny tiles ("Kill a chicken") aren't useful points-per-hour benchmarks. Required amount
@@ -1044,10 +1047,11 @@ function suggestionStatus(tile: TileEffort): TileEffort['suggestionStatus'] {
 function allocateSuggestionBudget(candidates: TileEffort[], ceiling = Infinity): void {
   if (candidates.length === 0) return;
   const budget = candidates.reduce((sum, tile) => sum + tile.weight, 0);
+  const floorScale = Math.min(1, budget / candidates.length / FLOOR_SCALE_POINTS);
   const rows = candidates.map((tile) => ({
     tile,
-    score: Math.max(1e-9, tile.pricingHours! * tile.difficulty),
-    floor: minimumSuggestedPoints(tile),
+    score: Math.max(1e-9, workOf(tile.pricingHours!) * tile.difficulty),
+    floor: Math.max(1, Math.round(minimumSuggestedPoints(tile) * floorScale)),
     ceiling,
     exact: 0,
     points: 0,
@@ -1194,7 +1198,7 @@ export function analyzeEffort(
     const fast = hours && Number.isFinite(hours[0]) && hours[0] > 0 ? hours[0] : null;
     const gated = floor === 'high' || floor === 'elite';
     const pricingHours = gated && fast != null ? (avg != null ? 0.6 * fast + 0.4 * avg : fast) : avg;
-    const effortAvg = pricingHours != null ? pricingHours * difficulty : null;
+    const effortAvg = pricingHours != null ? workOf(pricingHours) * difficulty : null;
     // Only genuinely tiny work is excluded from the board's points/hour benchmark. A requirement
     // of one can still be hours of work (rare drop, LMS win, Inferno), so count alone says nothing.
     const count = t.statGoal ?? t.requiredAmount ?? null;
@@ -1276,7 +1280,7 @@ export function analyzeEffort(
         step.effort.overlapCreditHours = priorGross;
         step.effort.pricingHours = gross - priorGross;
         step.effort.rawPtsPerHour = step.effort.weight / step.effort.pricingHours;
-        step.effort.ptsPerHour = step.effort.weight / (step.effort.pricingHours * step.effort.difficulty);
+        step.effort.ptsPerHour = step.effort.weight / (workOf(step.effort.pricingHours) * step.effort.difficulty);
         step.effort.note = [
           step.effort.note,
           `${priorGross.toFixed(2)}h credited from an earlier cumulative milestone`,

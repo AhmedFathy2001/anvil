@@ -1,7 +1,7 @@
 // What both generators share: seeded luck, round amounts, and turning a dealt tile into a title, a price
 // and the row the importer stores. Pure and small: the browser runs it on every tap.
 
-import { levelPoints } from '@/lib/contentLevels';
+import { ALL_BONUS, levelPoints, priceTogether, roundPoints } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import type { DealtTile, Pace, PoolTask } from './types';
 
@@ -72,20 +72,22 @@ export function titleOf({ task, n }: Pick<DealtTile, 'task' | 'n'>): string {
 export const paidHours = (hours: number, pay: number) => (hours <= pay ? hours : pay * (1 + 0.25 * Math.log2(hours / pay)));
 /** What a drop is paid for in full where nothing says how long the event is. */
 const DROP_PAY = 20;
-/** A finished set's bonus, as a share of its pieces. */
-const SET_BONUS = 0.25;
 
 /** A set's points: each piece at its own, and the bonus for all of them. Null for anything else. */
 export function setPoints(t: PoolTask, pay = DROP_PAY): { pieces: number[]; bonus: number; total: number } | null {
   if (!t.pieces) return null;
-  const pieces = t.pieces.map((p) => levelPoints(paidHours(p.hours, pay), p.level, true, p.skill));
+  const hours = priceTogether(t.pieces.map((p) => paidHours(p.hours, pay)));
+  const pieces = t.pieces.map((p, i) => levelPoints(hours[i], p.level, true, p.skill));
   const sum = pieces.reduce((a, x) => a + x, 0);
-  const bonus = Math.max(5, Math.round((sum * SET_BONUS) / 5) * 5);
+  const bonus = Math.max(5, roundPoints(sum * ALL_BONUS));
   return { pieces, bonus, total: sum + bonus };
 }
 
+/** How many bosses or raids a count asks for, all of them needed. */
+export const partsOf = (t: PoolTask) => (t.amountIn === 'parts' ? (t.row.parts?.length ?? 1) : 1);
+
 /** A clan's own task keeps the points the clan gave it. */
-export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || setPoints(t.task)?.total || levelPoints(t.task.hours * t.n, t.task.level, true, t.task.skill);
+export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || setPoints(t.task)?.total || levelPoints(t.task.hours * t.n, t.task.level, true, t.task.skill, partsOf(t.task));
 
 /** The row the tile importer stores. `points` only on a board that scores them. */
 export function rowOf(t: DealtTile, points: number | null, pay?: number): TileCsvRow {

@@ -4,7 +4,7 @@
 
 import { levelPoints, type ContentLevel } from '@/lib/contentLevels';
 import { activePlayers } from './board';
-import { amountsOf, deal, paidHours, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
+import { amountsOf, deal, paidHours, partsOf, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
 import type { DealtTile, Pace, PoolTask, TaskKind } from './types';
 
 export interface LadderGroup {
@@ -126,10 +126,13 @@ export interface Rung extends DealtTile {
 export function rungsOf(g: LadderGroup): Rung[] {
   const { task } = g;
   if (!task) return [];
+  let before = 0;
   return g.steps.map((n, i) => {
     const t = deal(task, n);
     const extra = i ? t.hours - g.steps[i - 1] * task.hours : t.hours;
-    return { ...t, extra, points: levelPoints(extra, task.level, i === 0, task.skill) };
+    // A harder step never pays less than the easier one before it.
+    before = Math.max(before, levelPoints(extra, task.level, i === 0, task.skill, partsOf(task)));
+    return { ...t, extra, points: before };
   });
 }
 
@@ -144,12 +147,21 @@ const longest = (t: PoolTask) => (t.pieces ? Math.max(...t.pieces.map((p) => p.h
 /** A drop most teams won't see in the time: under even odds with someone on it eight hours a day. */
 export const isLongShot = (t: PoolTask, days: number) => t.kind === 'drop' && 1 - Math.exp(-(days * 8) / longest(t)) < 0.5;
 
-function ladder(task: PoolTask, steps: number, longest: number, rand: () => number): number[] {
-  const amounts = amountsOf(task);
+/** The party a first step is made for. Chambers takes far more, but most clans run it with fewer. */
+const USUAL_PARTY = 8;
+
+/** Players this team can put in one raid, everybody's clear counting. 1 for anything that isn't a raid. */
+export const partyFor = (t: PoolTask, s: Pick<LadderSettings, 'days' | 'team' | 'pace'>) => Math.min(t.party ?? 1, activePlayers(s));
+
+function ladder(task: PoolTask, steps: number, longest: number, rand: () => number, party = 1): number[] {
+  // One raid with a full party already gives everybody's clear, so nothing smaller is worth a step.
+  const all = amountsOf(task);
+  const fit = all.filter((n) => n >= Math.min(party, USUAL_PARTY) && n * task.hours <= longest * 2.2);
+  const amounts = fit.length ? fit : all;
   // Some ladders stay short, so there is something to finish early.
   // Never past the biggest amount there is, or every step would be that one.
   const top = Math.min(longest * (0.3 + 0.7 * rand()), amounts[amounts.length - 1] * task.hours);
-  const low = Math.max(0.35, task.hours * (task.level > 3 ? 1 : 3) * (task.kind === 'xp' ? 0 : 1), top / 2.8 ** (steps - 1));
+  const low = Math.max(0.35, party > 1 ? amounts[0] * task.hours : 0, task.hours * (task.level > 3 ? 1 : 3) * (task.kind === 'xp' ? 0 : 1), top / 2.8 ** (steps - 1));
   const high = Math.max(top, low * 1.5);
   const out: number[] = [];
   for (let i = 0; i < steps; i++) {
@@ -174,6 +186,9 @@ export function shiftSteps(g: LadderGroup, by: 1 | -1): number[] | null {
   const out = g.steps.map((n) => amounts[amounts.indexOf(n) + by]);
   return out.some((n) => n == null) ? null : out;
 }
+
+/** Tiles on a list long enough for all of the raids. */
+const EVERY_RAID = 200;
 
 /** No group may hold more than this share of the points: a shorter list has fewer groups to share them. */
 const shareCap = (tiles: number) => (tiles < 100 ? 0.1 : tiles < 200 ? 0.075 : 0.05);
@@ -200,7 +215,10 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     const held = locked.reduce((a, g) => a + (g.task?.level === level ? g.steps.length : 0) + g.extras.filter((e) => e.level === level).length, 0);
     const need = Math.max(0, s.perLevel[level - 1] + carry - held);
     const at = pool.filter((t) => t.level === level && allowed(t));
-    const goals = shuffled(at.filter((t) => t.kind !== 'drop' && !byGroup.has(t.group)), rand);
+    const mixed = shuffled(at.filter((t) => t.kind !== 'drop' && !byGroup.has(t.group)), rand);
+    // A long list has every raid on it, not only the ones the shuffle brought up.
+    const main = (t: PoolTask) => total >= EVERY_RAID && t.mix === 'raids' && t.id.startsWith('kc:');
+    const goals = [...mixed.filter(main), ...mixed.filter((t) => !main(t))];
     // A big hunt has room for a real long shot at the top levels. A small one doesn't.
     // A team with thousands of hours to spend can go for a Scythe.
     const reach = Math.max(topHours(s.days, s.team) * (level > 3 && total >= 100 ? 9 : 1.8), huntHours(s) * DROP_REACH);
@@ -213,7 +231,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     let room = need - dropCount;
     for (const t of goals) {
       if (room <= 0) break;
-      const steps = t.kind === 'feat' ? [] : ladder(t, s.steps, ladderTop(s, t.level), rand).slice(0, room);
+      const steps = t.kind === 'feat' ? [] : ladder(t, s.steps, ladderTop(s, t.level), rand, partyFor(t, s)).slice(0, room);
       if (t.kind !== 'feat' && !steps.length) continue;
       const g: LadderGroup = { group: t.group, name: t.groupName, task: t.kind === 'feat' ? null : t, steps, extras: t.kind === 'feat' ? [t] : [], lock: false };
       groups.push(g);

@@ -420,7 +420,7 @@ export default function EffortTable({
                 <th className="py-1 pr-2 font-semibold">Floor</th>
                 {pointsMode && <th className="py-1 pr-2 font-semibold text-right">Pts</th>}
                 <th className="py-1 pr-2 font-semibold text-right" title="Raw points per real hour (throughput)">Pts/h</th>
-                <th className="py-1 pr-2 font-semibold text-right" title="Points per difficulty-adjusted hour — the fairness metric ranked here">Adj. pts/h</th>
+                <th className="py-1 pr-2 font-semibold text-right" title="Points for the work, difficulty counted. Long grinds are not expected to pay for every hour: ten hours are worth about four times one. The fairness metric ranked here">Adj. pts/h</th>
                 {pointsMode && <th className="py-1 pr-2 font-semibold text-right">Suggested</th>}
                 <th className="py-1 font-semibold"><span className="sr-only">Calibrate</span></th>
               </tr>
@@ -521,7 +521,7 @@ export default function EffortTable({
       )}
       <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
         Estimates from curated rates (fast / average / slow player) + wiki drop rates — rough by design.
-        <span className="text-foreground/80"> Adj. pts/h</span> adds a modest execution premium after
+        <span className="text-foreground/80"> Adj. pts/h</span> counts ten hours as about four times one, and adds a modest execution premium after
         failures are already priced (explicit S0–S5 = +0–25%); manual person-hours cover bespoke objectives,
         cumulative milestones are priced on added work, and suggestions redistribute the existing eligible
         point pool rather than inflating the board. Lottery, unreachable, unmodelled and generic-rate tiles stay untouched.

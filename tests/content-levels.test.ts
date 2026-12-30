@@ -93,8 +93,8 @@ test('the average kill is slower than the efficient one', () => {
 });
 
 test('a level sets the rate and the least a first tile pays', () => {
-  assert.equal(levelPoints(2, 1), 20);
-  assert.equal(levelPoints(1, 5), 40);
-  assert.equal(levelPoints(10, 5), 200);
-  assert.equal(levelPoints(1, 5, false), 20);
+  assert.equal(levelPoints(2, 1), 8);
+  assert.equal(levelPoints(1, 5), 20);
+  assert.equal(levelPoints(10, 5), 40);
+  assert.equal(levelPoints(1, 5, false), 10);
 });

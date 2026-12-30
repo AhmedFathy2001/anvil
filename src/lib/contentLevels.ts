@@ -2,8 +2,9 @@
 // achievement tiers: Easy, Medium, Hard, Elite, Master, Grandmaster.
 //
 // Hours say how long a tile takes; the level says who can take it on. The board generator pays for
-// both: points = hours × 10 × the level's multiplier, never under the level's floor. The hours already
-// count failed tries, so the multiplier stays small: one Zuk must not outpay a week of Maggot King.
+// both: points = work(hours) × the level's multiplier, never under the level's floor. Work climbs slower
+// than the clock (100 hours pay about 16 times one hour, not 100), so no single grind decides an event.
+// The hours already count failed tries, so the multiplier stays small.
 // Learning the fight is paid on top, once (skillPoints): an awakened boss is over in three minutes and
 // far harder than the Colosseum, which time alone can't say. A harder version of a fight is its own
 // entry (Hard Mode is not the Theatre, an awakened boss is not the boss).
@@ -17,20 +18,20 @@ export type ContentLevel = 1 | 2 | 3 | 4 | 5 | 6;
 export interface LevelInfo {
   level: ContentLevel;
   name: string;
-  /** What an hour here pays next to an hour of open-to-all content. */
+  /** What the same time pays here next to open-to-all content. */
   multiplier: number;
   /** The least a first tile at this level is worth, however quick it is. */
   minPoints: number;
 }
 
 export const LEVELS: readonly LevelInfo[] = [
-  { level: 1, name: 'Easy', multiplier: 1, minPoints: 5 },
-  { level: 2, name: 'Medium', multiplier: 1.1, minPoints: 10 },
-  { level: 3, name: 'Hard', multiplier: 1.25, minPoints: 15 },
-  { level: 4, name: 'Elite', multiplier: 1.5, minPoints: 25 },
-  { level: 5, name: 'Master', multiplier: 2, minPoints: 40 },
+  { level: 1, name: 'Easy', multiplier: 1, minPoints: 3 },
+  { level: 2, name: 'Medium', multiplier: 1.1, minPoints: 5 },
+  { level: 3, name: 'Hard', multiplier: 1.25, minPoints: 8 },
+  { level: 4, name: 'Elite', multiplier: 1.5, minPoints: 10 },
+  { level: 5, name: 'Master', multiplier: 2, minPoints: 20 },
   // An hour is an hour: what sets the top apart is learning it (SKILL below).
-  { level: 6, name: 'Grandmaster', multiplier: 2, minPoints: 40 },
+  { level: 6, name: 'Grandmaster', multiplier: 2, minPoints: 20 },
 ];
 
 /** Named as the game's kill-count line and the kill tile's targets name them (constants COUNTER_TARGETS). */
@@ -133,28 +134,28 @@ export function contentLevel(name: string): ContentLevel | null {
  * fight's length. Anvil's judgement: what matters is how they compare with each other.
  */
 const SKILL: Record<string, number> = {
-  'kc:tzTokJad': 10,
-  'kc:tzKalZuk': 35,
-  'kc:solHeredit': 30,
-  'idea:colo-fast': 30,
-  'idea:inferno-fast': 60,
-  'idea:doom-12': 50,
-  'feat:duke sucellus (awakened)': 60,
-  'feat:vardorvis (awakened)': 80,
-  'feat:whisperer (awakened)': 90,
-  'feat:leviathan (awakened)': 110,
+  'kc:tzTokJad': 5,
+  'kc:tzKalZuk': 12,
+  'kc:solHeredit': 15,
+  'idea:colo-fast': 15,
+  'idea:inferno-fast': 30,
+  'idea:doom-12': 25,
+  'feat:duke sucellus (awakened)': 30,
+  'feat:vardorvis (awakened)': 40,
+  'feat:whisperer (awakened)': 45,
+  'feat:leviathan (awakened)': 55,
   // More than the four apart: one player's worth of all of them.
-  'feat:awakened-set': 375,
-  "feat:tzhaar-ket-rak's third challenge": 35,
-  "feat:tzhaar-ket-rak's fourth challenge": 45,
-  "feat:tzhaar-ket-rak's fifth challenge": 70,
-  "feat:tzhaar-ket-rak's sixth challenge": 90,
-  'feat:sigil': 45,
-  'feat:sigil-set': 200,
+  'feat:awakened-set': 190,
+  "feat:tzhaar-ket-rak's third challenge": 18,
+  "feat:tzhaar-ket-rak's fourth challenge": 23,
+  "feat:tzhaar-ket-rak's fifth challenge": 35,
+  "feat:tzhaar-ket-rak's sixth challenge": 45,
+  'feat:sigil': 23,
+  'feat:sigil-set': 100,
 };
 /** The rest, by level: a fast or deathless one-off, and the first step of a ladder. */
-const FEAT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 5, 3: 10, 4: 20, 5: 45, 6: 45 };
-const COUNT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 10, 5: 25, 6: 25 };
+const FEAT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 2, 3: 5, 4: 10, 5: 22, 6: 22 };
+const COUNT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 5, 5: 12, 6: 12 };
 
 /** Points for learning it. Drops, XP, diaries and task lists are time: 0. */
 export function skillPoints(t: { id: string; kind: string; style: string; level: ContentLevel }): number {
@@ -164,11 +165,29 @@ export function skillPoints(t: { id: string; kind: string; style: string; level:
   return t.kind === 'count' ? COUNT_SKILL[t.level] : 0;
 }
 
+/** How far points climb with time: under 1, so a long grind pays more than a short one but not in step with it. */
+const CLIMB = 0.6;
+/** What this many hours are worth next to one hour. The balance check (lib/balanceEffort) reads the same curve. */
+export const workOf = (hours: number) => Math.max(0, hours) ** CLIMB;
+/** Hours to price each of these at when they are one job: together they pay what their total would. */
+export function priceTogether(hours: readonly number[]): number[] {
+  const apart = hours.reduce((a, h) => a + workOf(h), 0);
+  const share = apart > 0 ? workOf(hours.reduce((a, h) => a + h, 0)) / apart : 1;
+  return hours.map((h) => h * share ** (1 / CLIMB));
+}
+/** Whole points while they are small, in fives after that. */
+export const roundPoints = (x: number) => (x < 10 ? Math.round(x) : Math.round(x / 5) * 5);
+
+/** What finishing all of a set or a combo adds, as a share of its pieces. */
+export const ALL_BONUS = 0.25;
+
 /**
- * Points for `hours` of work at a level, in fives. `opener` is false for a later step of the same ladder
- * (25 kills after 10): the level's floor and `skill` were already paid by the first step.
+ * Points for `hours` of work at a level. `opener` is false for a later step of the same ladder (25 kills
+ * after 10): the level's floor and `skill` were already paid by the first step. `parts` is how many
+ * bosses a combo asks for: each is a grind of its own, so it pays what they would as separate tiles,
+ * and the same bonus as a finished set.
  */
-export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0): number {
+export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0, parts = 1): number {
   const info = LEVELS[level - 1];
-  return Math.max(opener ? info.minPoints : 5, Math.round((hours * 10 * info.multiplier + (opener ? skill : 0)) / 5) * 5);
+  return Math.max(opener ? info.minPoints : 1, roundPoints(parts * workOf(hours / parts) * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * info.multiplier + (opener ? skill : 0)));
 }

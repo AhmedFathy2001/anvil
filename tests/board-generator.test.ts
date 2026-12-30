@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
-import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, leastOf, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
-import { dealLadders, dropPay, groupPoints, groupSize, huntHours, levelSplit, pacedPool, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
+import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, leastOf, lineHours, MUCHES, searchTasks, shortFor, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
+import { dealLadders, dropPay, extraPoints, groupPoints, groupSize, huntHours, levelSplit, pacedPool, partyFor, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { huntSets, SET_ITEMS } from '../src/lib/boardGen/sets';
+import { workOf } from '../src/lib/contentLevels';
 import { deal, pointsOf, rowOf, setPoints, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
 import { applyTheme, themeOf, THEMES } from '../src/lib/boardGen/themes';
@@ -156,8 +157,8 @@ test('every idea makes it into the pool with a time, and as a tile the importer 
 
 test('an amount lands where its tile counts it', () => {
   const each = rowOf(deal(find('idea:each-raid'), 100), null);
-  assert.equal(each.label, '100 clears of every raid (Chambers, Theatre, Tombs)');
-  assert.deepEqual(each.parts!.map((p) => [p.label, p.statGoal]), [['100 Chambers of Xeric', 100], ['100 Theatre of Blood', 100], ['100 Tombs of Amascut', 100]]);
+  assert.equal(each.label, '100 clears of every raid (Chambers, Theatre, Tombs, Archive)');
+  assert.deepEqual(each.parts!.map((p) => [p.label, p.statGoal]), [['100 Chambers of Xeric', 100], ['100 Theatre of Blood', 100], ['100 Tombs of Amascut', 100], ['100 Fractured Archive', 100]]);
   assert.ok(Math.abs(each.effortConfig!.expectedHours! - find('idea:each-raid').hours * 100) < 0.1);
   assert.equal(rowOf(deal(find('idea:loot'), 25), null).requiredAmount, 25_000_000);
   assert.equal(titleOf(deal(find('idea:loot'), 25)), '25M of loot');
@@ -465,7 +466,7 @@ test('skill is paid as well as time: awakened bosses beat Sol Heredit, and all f
   const pts = (id: string) => pointsOf(deal(find(id), 1));
   const four = ['duke sucellus', 'vardorvis', 'whisperer', 'leviathan'].map((n) => pts(`feat:${n} (awakened)`));
   const sol = pts('kc:solHeredit');
-  assert.ok(four.slice(1).every((p) => p > sol) && four[0] > 60, `${four} against Sol ${sol}`);
+  assert.ok(four.slice(1).every((p) => p > sol) && four[0] > sol, `${four} against Sol ${sol}`);
   assert.ok(pts('feat:awakened-set') >= four.reduce((a, p) => a + p, 0), 'blood torva is worth the four of them');
   assert.ok(sol < pts('idea:colo-fast') && pts('idea:colo-fast') < pts('idea:inferno-fast'));
   const jads = ['third', 'fourth', 'fifth', 'sixth'].map((n) => pts(`feat:tzhaar-ket-rak's ${n} challenge`));
@@ -473,7 +474,7 @@ test('skill is paid as well as time: awakened bosses beat Sol Heredit, and all f
   assert.equal(new Set(jads).size, 4);
   // Learning a fight is paid once, not again on every step.
   const hmt = rungsOf({ group: 'x', name: 'x', task: find('kc:theatreOfBloodHardMode'), steps: [1, 2], extras: [], lock: false });
-  assert.ok(hmt[0].points > hmt[1].points);
+  assert.equal(hmt[0].points, hmt[1].points);
 });
 
 test("a boss asks for its big drop, not the one everybody gets", () => {
@@ -506,7 +507,7 @@ test('a set pays piece by piece, each at its own grind, with a bonus for the lot
     assert.ok(rule.ok && rule.value.pieces && rule.value.mode === 'all', t.label);
   }
   const soul = setPoints(sets.find((t) => t.id === 'set:soulreaper')!)!;
-  assert.equal(new Set(soul.pieces).size, 4, 'four different grinds');
+  assert.ok(soul.pieces.length === 4 && soul.total < 200, 'four pieces priced as one job');
 });
 
 test('a Point Hunt never asks for a set and one of its pieces, and still fits its size', () => {
@@ -536,7 +537,7 @@ test('builds: any one hilt finishes a godsword, crowns take real time, and no tw
   assert.ok(set('twinflame').pieces!.every((p) => p.hours > 2 && p.hours < 6), 'about 75 solo kills a crown');
   for (const [a, b] of [['guardian-boots', 'bandos'], ['godsword', 'hilts'], ['spirit-shield', 'elidinis']]) assert.ok(set(a).covers!.includes(`set:${b}`) && set(b).covers!.includes(`set:${a}`), a);
   const total = (id: string) => setPoints(set(id), 20)!.total;
-  assert.ok(total('blood-moon') < total('soulreaper') / 2 && total('keris') < total('soulreaper'), `${total('blood-moon')} ${total('keris')}`);
+  assert.ok(total('blood-moon') < total('soulreaper') * 0.7 && total('keris') < total('soulreaper'), `${total('blood-moon')} ${total('keris')}`);
   assert.ok(['idea:moons-set', 'set:blue-moon', 'set:eclipse-moon'].every((id) => set('blood-moon').covers!.includes(id)));
   assert.ok(find('idea:build-godsword').covers!.includes('idea:hilts'));
 });
@@ -554,4 +555,38 @@ test('a bingo deals builds, and never beside a tile for one of the pieces', () =
     }
   }
   assert.deepEqual(IDEAS.filter((d) => d.build && !seen.has(`idea:${d.id}`)).map((d) => d.id), ['build-soulreaper'], 'every build turns up but the axe, which is there to be asked for by name');
+});
+
+test('a raid ladder starts at a full party, and every raid is on a long list', () => {
+  const s = hunt({ days: 30, team: 40, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) });
+  const p = pacedPool(huntPool, s.pace);
+  assert.deepEqual(['kc:fracturedArchive', 'idea:toa-500', 'idea:hmt-clean', 'kc:chambersOfXeric', 'idea:cm-solo', 'idea:tob-duo', 'idea:any-raid', 'idea:raid-mates', 'kc:zulrah'].map((id) => partyFor(find(id), s)), [8, 8, 5, Math.min(30, activePlayers(s)), 1, 2, 5, 1, 1]);
+  assert.equal(partyFor(find('kc:tombsOfAmascut'), hunt({ team: 3 })), 3, 'never more than the team has');
+  for (const seed of seeds.slice(0, 12)) {
+    const { groups } = dealLadders({ pool: p, settings: s, seed });
+    for (const g of groups) if (g.task && g.steps.length && partyFor(g.task, s) > 1) assert.ok(g.steps[0] >= Math.min(8, partyFor(g.task, s)), `${g.name}: ${g.steps}`);
+    for (const id of ['chambersOfXeric', 'chambersOfXericChallengeMode', 'theatreOfBlood', 'theatreOfBloodHardMode', 'tombsOfAmascut', 'tombsOfAmascutExpertMode', 'fracturedArchive']) assert.ok(groups.some((g) => g.group === id && g.steps.length), `${id}, seed ${seed}`);
+  }
+  assert.ok(shortFor('tfa', 'fractured archive') && !shortFor('constructor', 'anything') && searchTasks(pool, 'tfa').some((t) => t.id === 'kc:fracturedArchive'));
+});
+
+test('a combo pays what its bosses would as separate tiles, and a bit more for all of them', () => {
+  const pts = (id: string, n: number) => pointsOf(deal(find(id), n));
+  for (const [id, keys] of [['each-wild', ['callisto', 'venenatis', 'vetion']], ['each-raid', ['chambersOfXeric', 'theatreOfBlood', 'tombsOfAmascut', 'fracturedArchive']]] as const) {
+    const apart = keys.reduce((a, k) => a + pts(`kc:${k}`, 100), 0);
+    const combo = pts(`idea:${id}`, 100);
+    assert.ok(combo > apart && combo < apart * 1.55, `${id}: ${combo} against ${apart}`);
+  }
+});
+
+test('points stay close together: no step pays less than an easier one, and nothing towers over the list', () => {
+  assert.ok(workOf(10) > 3.5 && workOf(10) < 4.5);
+  for (const [s, most] of [[hunt({}, 100), 200], [hunt({ days: 30, team: 40, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) }), 320]] as const) for (const seed of seeds.slice(0, 8)) {
+    const { groups } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed });
+    for (const g of groups) {
+      const pts = rungsOf(g).map((r) => r.points);
+      assert.deepEqual([...pts].sort((a, b) => a - b), pts, g.name);
+      assert.ok(Math.max(0, ...pts, ...g.extras.map((e) => extraPoints(e, dropPay(s)))) <= most, g.name);
+    }
+  }
 });

@@ -57,7 +57,7 @@ test('how much and the team travel in the link, an amount somebody typed too, an
   const code = encodeBoard(board);
   assert.match(code, /^3x3\.7hx25\./);
   const back = decodeBoard(code, pool)!;
-  assert.deepEqual([back.much, back.team, titles(back)[0]], ['massive', 25, '137 clears of every raid (Chambers, Theatre, Tombs)']);
+  assert.deepEqual([back.much, back.team, titles(back)[0]], ['massive', 25, '137 clears of every raid (Chambers, Theatre, Tombs, Archive)']);
   const old = decodeBoard(`3x3.7m.${taskCode('kc:zulrah')}${(50).toString(36)}-0-0-0-0-0-0-0-0`, pool)!;
   assert.deepEqual([old.much, old.team, titles(old)[0]], ['steady', 10, '50 Zulrah kills']);
 });

@@ -14,7 +14,7 @@ import { deriveTileIcon, itemIconUrl } from '@/lib/tileIcons';
 import type { Tile } from '@/lib/types';
 import { PET_GROUPS } from '@/lib/petGroups';
 import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
-import { parseConditions } from '@/lib/tileConditions';
+import { parseConditions, RAID_PARTY_MAX, type TileConditions } from '@/lib/tileConditions';
 import { IDEAS, type Idea } from './ideas';
 import type { Mix, PoolTask, TaskStyle } from './types';
 
@@ -366,6 +366,21 @@ function ideaTasks(base: readonly PoolTask[], sourceOf: ReturnType<typeof quicke
 export const coveredBy = (pool: readonly PoolTask[], self: { id: string } | null, ids: ReadonlySet<number | null | undefined>): string[] =>
   pool.filter((t) => t.kind === 'drop' && t.id !== self?.id && t.row.items?.length && t.row.items.every((it) => ids.has(it.id))).map((t) => t.id);
 
+/** An event team's biggest Chambers. The raid itself takes 100. */
+const COX_PARTY = 30;
+const PARTY_OF: Record<string, number> = {
+  chambersOfXeric: COX_PARTY, chambersOfXericChallengeMode: COX_PARTY, theatreOfBlood: RAID_PARTY_MAX.tob, theatreOfBloodHardMode: RAID_PARTY_MAX.tob,
+  tombsOfAmascut: RAID_PARTY_MAX.toa, tombsOfAmascutExpertMode: RAID_PARTY_MAX.toa, fracturedArchive: RAID_PARTY_MAX.tfa,
+};
+/** The most players whose clears one run of this raid tile counts: the smallest of the raids it takes. */
+function partyOf(row: TileCsvRow): number | null {
+  const keys = [row.trackedStat, ...(row.parts ?? []).map((p) => p.trackedStat)].flatMap((k) => k?.split(',') ?? []);
+  const c = row.conditions as TileConditions | null | undefined;
+  if (c?.shared === 'together') return null;
+  const sizes = [...keys.map((k) => PARTY_OF[k]), ...(c?.raids ?? []).map((r) => (r.party?.op === 'eq' ? r.party.n : r.raid === 'cox' ? COX_PARTY : RAID_PARTY_MAX[r.raid]))].filter((n) => n > 0);
+  return sizes.length ? Math.min(...sizes) : null;
+}
+
 /** The shortest and longest drop worth being a tile, in average hours. A picked one may be a megarare. */
 const DROP_HOURS = { min: 0.4, max: 150, starMax: 1500 };
 
@@ -413,7 +428,11 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
   const all = [...out, ...ideaTasks(out, sourceOf, opts)];
   // A build keeps every tile that asks for nothing but its pieces off the same board.
   const builds = new Set(IDEAS.filter((d) => d.build).map((d) => `idea:${d.id}`));
-  return all.map((t) => (builds.has(t.id) ? { ...t, covers: coveredBy(all, t, new Set(t.row.items!.map((i) => i.id))) } : t));
+  return all.map((x) => {
+    const party = x.mix === 'raids' && x.kind === 'count' ? partyOf(x.row) : null;
+    const t = party ? { ...x, party } : x;
+    return builds.has(t.id) ? { ...t, covers: coveredBy(all, t, new Set(t.row.items!.map((i) => i.id))) } : t;
+  });
 }
 
 /** What a tile tracks beyond items and hiscores: the raids it names, or "any elite diary". */

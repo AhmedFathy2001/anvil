@@ -66,7 +66,8 @@ const CM: RaidPick = { raid: 'cox', modes: ['cm'] };
 const TOB: RaidPick = { raid: 'tob', modes: ['normal'] };
 const HMT: RaidPick = { raid: 'tob', modes: ['hard'] };
 const toa = (min: number): RaidPick => ({ raid: 'toa', toa: { min, entry: false } });
-const ANY_RAID: RaidPick[] = [{ raid: 'cox', modes: ['normal', 'cm'] }, { raid: 'tob', modes: ['normal', 'hard'] }, toa(150)];
+const TFA: RaidPick = { raid: 'tfa', modes: ['normal'] };
+const ANY_RAID: RaidPick[] = [{ raid: 'cox', modes: ['normal', 'cm'] }, { raid: 'tob', modes: ['normal', 'hard'] }, toa(150), TFA];
 
 const PURPLES = {
   Chambers: ['Twisted bow', 'Elder maul', 'Kodai insignia', 'Dragon claws', 'Ancestral hat', 'Ancestral robe top', 'Ancestral robe bottom', "Dinh's bulwark", 'Dragon hunter crossbow', 'Twisted buckler', 'Dexterous prayer scroll', 'Arcane prayer scroll'],
@@ -86,9 +87,9 @@ const BROTHERS: Record<string, string[]> = {
 const BARROWS_SET_CHESTS = 313;
 const MOON_SETS = Object.fromEntries(['Blood', 'Blue', 'Eclipse'].map((m) => [m, ['helm', 'chestplate', 'tassets'].map((p) => `${m} moon ${p}`)]));
 
-const RAIDS3 = ['chambersOfXeric', 'theatreOfBlood', 'tombsOfAmascut'];
+const RAIDS4 = ['chambersOfXeric', 'theatreOfBlood', 'tombsOfAmascut', 'fracturedArchive'];
 const HARD3 = ['chambersOfXericChallengeMode', 'theatreOfBloodHardMode', 'tombsOfAmascutExpertMode'];
-const RAID_NAMES = ['Chambers of Xeric', 'Theatre of Blood', 'Tombs of Amascut'];
+const RAID_NAMES = ['Chambers of Xeric', 'Theatre of Blood', 'Tombs of Amascut', 'Fractured Archive'];
 const HARD_NAMES = ['Chambers of Xeric: Challenge Mode', 'Theatre of Blood: Hard Mode', 'Tombs of Amascut: Expert Mode'];
 const GWD = ['generalGraardor', 'krilTsutsaroth', 'commanderZilyana', 'kreeArra'];
 const DT2 = ['vardorvis', 'dukeSucellus', 'leviathan', 'whisperer'];
@@ -101,9 +102,9 @@ const REVENANTS = ['imp', 'goblin', 'pyrefiend', 'hobgoblin', 'cyclops', 'hellho
 const stat = (keys: string[]): TileCsvRow => ({ tileType: 'standard', trackedStat: keys.join(','), statType: 'boss' });
 
 const RAIDS: Idea[] = [
-  { id: 'each-raid', mix: 'raids', style: 'each', name: 'Every raid', label: 'clears of every raid (Chambers, Theatre, Tombs)', labelOne: 'clear of every raid (Chambers, Theatre, Tombs)', family: 'any raid', level: 3, amountIn: 'parts', row: each(RAIDS3, RAID_NAMES), like: { ids: kc(...RAIDS3), strong: 1, average: 1 } },
+  { id: 'each-raid', mix: 'raids', style: 'each', name: 'Every raid', label: 'clears of every raid (Chambers, Theatre, Tombs, Archive)', labelOne: 'clear of every raid (Chambers, Theatre, Tombs, Archive)', family: 'any raid', level: 3, amountIn: 'parts', row: each(RAIDS4, RAID_NAMES), like: { ids: kc(...RAIDS4), strong: 1, average: 1 } },
   { id: 'each-hard-raid', mix: 'raids', style: 'each', name: 'Every hard raid', label: 'clears of every hard mode raid', labelOne: 'clear of every hard mode raid', family: 'any raid', level: 5, amountIn: 'parts', row: each(HARD3, HARD_NAMES), like: { ids: kc(...HARD3), strong: 1, average: 1 } },
-  { id: 'any-raid', mix: 'raids', style: 'kills', name: 'Any raid', label: 'raids of any kind', labelOne: 'raid of any kind', family: 'any raid', level: 3, amountIn: 'stat', row: stat([...RAIDS3, ...HARD3]), like: { ids: kc('chambersOfXeric'), strong: 1, average: 1 } },
+  { id: 'any-raid', mix: 'raids', style: 'kills', name: 'Any raid', label: 'raids of any kind', labelOne: 'raid of any kind', family: 'any raid', level: 3, amountIn: 'stat', row: stat([...RAIDS4, ...HARD3]), like: { ids: kc('chambersOfXeric'), strong: 1, average: 1 } },
   { id: 'raid-clean', mix: 'raids', style: 'clean', name: 'Deathless raids', label: 'raids where nobody dies', labelOne: 'raid where nobody dies', family: 'any raid', level: 3, amountIn: 'required', row: raid(ANY_RAID, { noDeaths: true }), like: { ids: kc('tombsOfAmascut'), strong: 1.15, average: 1.4 } },
   { id: 'raid-mates', mix: 'raids', style: 'together', name: 'Raids together', label: 'raids with three of your team inside', labelOne: 'raid with three of your team inside', family: 'any raid', level: 3, amountIn: 'required', row: raid(ANY_RAID, { mates: { min: 3 }, shared: 'together' }), crew: 3, like: { ids: kc('tombsOfAmascut'), strong: 3, average: 3 } },
   { id: 'purple', mix: 'raids', style: 'drop', name: 'Any purple', label: 'Any raid purple', family: 'purple', level: 3, row: pool(Object.values(PURPLES).flat()) },
@@ -128,7 +129,8 @@ const RAIDS: Idea[] = [
   { id: 'toa-clean', mix: 'raids', style: 'clean', name: 'Deathless Tombs', label: 'Tombs of Amascut clears where nobody dies', labelOne: 'Tombs of Amascut clear where nobody dies', family: 'tombsOfAmascut', level: 3, amountIn: 'required', row: raid([toa(150)], { noDeaths: true }), like: { ids: kc('tombsOfAmascut'), strong: 1.1, average: 1.3 } },
   { id: 'toa-250', mix: 'raids', style: 'clean', name: 'Tombs at 250', label: 'Tombs of Amascut clears at level 250 or more', labelOne: 'Tombs of Amascut clear at level 250 or more', family: 'tombsOfAmascut', level: 3, amountIn: 'required', row: raid([toa(250)]), like: { ids: kc('tombsOfAmascut'), strong: 1.15, average: 1.2 } },
   { id: 'toa-expert-clean', mix: 'raids', style: 'clean', name: 'Deathless Expert Tombs', label: 'Expert Tombs of Amascut clears where nobody dies', labelOne: 'Expert Tombs of Amascut clear where nobody dies', family: 'tombsOfAmascutExpertMode', level: 4, amountIn: 'required', row: raid([toa(300)], { noDeaths: true }), like: { ids: kc('tombsOfAmascutExpertMode'), strong: 1.15, average: 1.4 } },
-  { id: 'tfa-clean', mix: 'raids', style: 'clean', name: 'Deathless Archive', label: 'Fractured Archive clears where nobody dies', labelOne: 'Fractured Archive clear where nobody dies', family: 'fracturedArchive', level: 4, amountIn: 'required', row: raid([{ raid: 'tfa', modes: ['normal'] }], { noDeaths: true }), like: { ids: kc('fracturedArchive'), strong: 1.15, average: 1.5 } },
+  { id: 'tfa-clean', mix: 'raids', style: 'clean', name: 'Deathless Archive', label: 'Fractured Archive clears where nobody dies', labelOne: 'Fractured Archive clear where nobody dies', family: 'fracturedArchive', level: 4, amountIn: 'required', row: raid([TFA], { noDeaths: true }), like: { ids: kc('fracturedArchive'), strong: 1.15, average: 1.5 } },
+  { id: 'tfa-big', mix: 'raids', style: 'together', name: 'Big Archive', label: 'Fractured Archive clears with five or more inside', labelOne: 'Fractured Archive clear with five or more inside', family: 'fracturedArchive', level: 4, amountIn: 'required', row: raid([{ ...TFA, party: { op: 'gte', n: 5 } }]), like: { ids: kc('fracturedArchive'), strong: 1.1, average: 1.2 } },
   { id: 'any-hard-raid', mix: 'raids', style: 'kills', name: 'Any hard raid', label: 'hard mode raids of any kind', labelOne: 'hard mode raid of any kind', family: 'any raid', level: 4, amountIn: 'stat', row: stat(HARD3), like: { ids: kc('chambersOfXericChallengeMode'), strong: 1, average: 1 } },
   { id: 'raid-pet', mix: 'raids', style: 'pet', name: 'Any raid pet', label: 'Any raid pet', family: 'raid pet', level: 3, row: pets('raids') },
 ];

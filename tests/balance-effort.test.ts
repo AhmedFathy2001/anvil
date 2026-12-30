@@ -308,7 +308,7 @@ test('suggestions redistribute an exact fixed budget instead of learning from cu
 
   assert.equal(report.suggestionBudget, 600);
   assert.equal(report.suggestedBudget, 600);
-  assert.deepEqual(report.perTile.map((tile) => tile.suggestedPoints), [100, 200, 300]);
+  assert.deepEqual(report.perTile.map((tile) => tile.suggestedPoints), [135, 205, 260]);
 });
 
 test('suggestion rounding preserves the budget when every row is close to its floor', () => {
@@ -550,7 +550,7 @@ test('locked and Troll-category tiles keep their points and stay out of the redi
   assert.equal(report.perTile[0].suggestedPoints, null);
   assert.equal(report.perTile[1].suggestedPoints, null);
   assert.equal(report.suggestionBudget, 300);
-  assert.deepEqual(report.perTile.slice(2).map((tile) => tile.suggestedPoints), [100, 200]);
+  assert.deepEqual(report.perTile.slice(2).map((tile) => tile.suggestedPoints), [120, 180]);
   assert.equal(parseTileEffortConfig({ lockPoints: true })?.lockPoints, true);
   assert.equal(parseTileEffortConfig({ lockPoints: 'yes' }), null);
 });
