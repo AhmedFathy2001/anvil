@@ -4011,7 +4011,7 @@ export const integritySignals = pgTable('integrity_signals', {
 
 /**
  * Which networks a player's plugin reached us from during an event, ONLY on boards whose host turned
- * on rules.sharingChecks (disclosed to players on the rules card and at sign-up). Never an address:
+ * on rules.sharingChecks (disclosed on the rules card and in the privacy policy). Never an address:
  * `netHash` is an HMAC keyed per event of the IPv4 address or IPv6 /64, so it can be compared within
  * one event and nowhere else. `country` is Cloudflare's two-letter guess. Purged 30 days after the
  * event ends (lib/footprintCheck). Feeds the shared-network, two-countries and added-late signals
