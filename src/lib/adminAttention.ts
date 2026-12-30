@@ -83,6 +83,8 @@ export interface AttentionFacts {
   joinRequests: number;
   /** Clans asking this one to co-host, and the event each means. */
   coHostInvites: { clan: string; event: string }[];
+  /** Only an owner or admin may answer one; anybody else is told so. Absent = may answer. */
+  canAnswerCoHost?: boolean;
   /**
    * Sign-ups waiting on a yes or no, and which boards they are for.
    *
@@ -467,16 +469,19 @@ export function attentionQueue(facts: AttentionFacts): AttentionItem[] {
   if (facts.coHostInvites.length > 0) {
     const [first] = facts.coHostInvites;
     const one = facts.coHostInvites.length === 1;
+    const mayAnswer = facts.canAnswerCoHost !== false;
     items.push({
       key: 'cohost-invites',
       snoozable: false,
       severity: 'warn',
       title: one ? `${first.clan} invited you to co-host ${first.event}` : `${facts.coHostInvites.length} invites to co-host`,
-      detail: one
+      detail: !mayAnswer
+        ? 'An owner or admin of your clan has to answer this.'
+        : one
         ? 'Accepting gives you your own team on their board, run by your staff.'
         : `${facts.coHostInvites.map((i) => `${i.event} from ${i.clan}`).join(', ')}. Accepting gives you your own team, run by your staff.`,
-      href: '/admin/people#cohost-invites',
-      action: 'Answer',
+      href: mayAnswer ? '/admin/events#cohost-invites' : '/events#cohost-invites',
+      action: mayAnswer ? 'Answer' : 'See it',
       at: 0,
     });
   }
@@ -525,7 +530,7 @@ export function attentionQueue(facts: AttentionFacts): AttentionItem[] {
   // Drop what this reader cannot act on. Not a security boundary — every one of these pages guards
   // itself — but "needs you" has to mean YOU, or the queue is someone else's inbox and gets ignored.
   const reachable = facts.canReach
-    ? items.filter((i) => facts.canReach!(i.href))
+    ? items.filter((i) => !i.href.startsWith('/admin/') || facts.canReach!(i.href))
     : items;
 
   // Then drop what somebody has already said they know about. A snooze on an item that stopped

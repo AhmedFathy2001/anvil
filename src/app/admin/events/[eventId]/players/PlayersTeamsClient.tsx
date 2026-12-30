@@ -104,7 +104,7 @@ export default function PlayersTeamsClient({
 
   const perClan = event.teamFormation === 'per_clan';
   const solo = event.teamPlacement === 'solo';
-  const hasBoard = !perClan && !solo;
+  const hasBoard = !solo;
   const drafting = DRAFTING.has(event.draftStatus);
   const editable = !locked && !event.started;
 
@@ -263,14 +263,14 @@ export default function PlayersTeamsClient({
   }
 
   /* ---------- render ---------- */
-  const showPool = hasBoard && (pool.length > 0 || event.teamPlacement === 'draft' || event.teamPlacement === 'pick');
+  const showPool = hasBoard && (pool.length > 0 || (event.teamPlacement === 'draft' && !perClan) || event.teamPlacement === 'pick');
   const teamsWithoutCaptain = teams.filter((t) => t.captainUserId == null);
   const clockTeam = onClock != null ? teamById.get(onClock) ?? null : null;
   // With pages of teams, the one picking comes first; a search finds a team by anyone on it.
   const teamCards = clockTeam && teams.length > STANDINGS_PAGE_SIZE ? [clockTeam, ...teams.filter((t) => t.id !== clockTeam.id)] : teams;
   const namesByTeam = new Map<number, string[]>();
   for (const p of players) if (p.teamId != null) namesByTeam.set(p.teamId, [...(namesByTeam.get(p.teamId) ?? []), p.name]);
-  const isDraftBoard = event.teamPlacement === 'draft' && hasBoard;
+  const isDraftBoard = event.teamPlacement === 'draft' && hasBoard && !perClan;
   const strengths = useTeamStrengths({ eventId: event.id, signature: players.map((p) => `${p.id}:${p.teamId ?? ''}`).join(','), enabled: isDraftBoard && !event.started });
   const openPlayer = open?.player != null ? players.find((p) => p.id === open.player) ?? null : null;
   const openSignup = open?.signup != null ? (signups ?? []).find((s) => s.id === open.signup) ?? null : openPlayer ? signupOf(openPlayer) : null;
@@ -669,7 +669,7 @@ export default function PlayersTeamsClient({
                       {members.length ? (
                         members.map((p) => <PlayerChip key={p.id} p={p} onOpen={() => openChip(p)} captainOf={captainOf(p)} />)
                       ) : (
-                        <span className="px-1 py-1 text-xs text-text-muted">{event.teamPlacement === 'draft' && !event.started ? 'Needs a captain' : 'Nobody yet'}</span>
+                        <span className="px-1 py-1 text-xs text-text-muted">{event.teamPlacement === 'draft' && !perClan && !event.started ? 'Needs a captain' : 'Nobody yet'}</span>
                       )}
                     </div>
                   </section>

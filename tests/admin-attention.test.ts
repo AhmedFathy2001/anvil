@@ -63,6 +63,13 @@ test('somebody knocking reaches the queue', () => {
   const cohost = invited.find((i) => i.key === 'cohost-invites');
   assert.ok(cohost, 'a co-host invite is a decision, not a notification');
   assert.match(cohost.title, /Iron Forge invited you to co-host Winter Bingo/);
+  assert.equal(cohost.href, '/admin/events#cohost-invites');
+
+  // A moderator can't answer it: they are told who can, and sent to a page they can open.
+  const seen = attentionQueue(facts({ coHostInvites: [{ clan: 'Iron Forge', event: 'Winter Bingo' }], canAnswerCoHost: false, canReach: () => false }));
+  const told = seen.find((i) => i.key === 'cohost-invites')!;
+  assert.match(told.detail, /owner or admin/);
+  assert.equal(told.href, '/events#cohost-invites');
 });
 
 test('a clan nobody is knocking on is not nagged about either', () => {
@@ -319,6 +326,7 @@ test('what a moderator CAN act on still reaches them', () => {
       pendingVerifications: 2,
       joinRequests: 1,
       coHostInvites: [{ clan: 'Iron Forge', event: 'Winter Bingo' }],
+      canAnswerCoHost: false,
       feesOwed: 3,
       canReach: moderatorReach,
     }),

@@ -7,7 +7,8 @@ import { and, count, desc, eq, isNull } from 'drizzle-orm';
 import { currentOccurrence, pastOccurrences } from '@/lib/clanEventTimes';
 import { verifyUser } from '@/lib/auth';
 import { assignedEventIdsForUser, cohostBoardEventIds } from '@/lib/eventEditors';
-import { coHostedBoardLinks } from '@/lib/coHost';
+import CohostInvites from '@/components/CohostInvites';
+import { coHostedBoardLinks, pendingCoHostInvites } from '@/lib/coHost';
 import { eventTileCount } from '@/lib/utils';
 import {
   getAttentionItems,
@@ -236,6 +237,7 @@ export default async function AdminEventsPage() {
   return (
     <>
       <EventsTabs />
+      {canManage && <CohostInvites initial={await pendingCoHostInvites(clan.id)} />}
     <EventsClient
       running={running}
       upcoming={upcoming}

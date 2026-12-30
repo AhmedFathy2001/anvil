@@ -4,6 +4,8 @@ import SettingsCard from '../settings/SettingsCard';
 import { useSaveBar } from '../settings/SaveBar';
 import { Segmented, SettingRow } from '../settings/controls';
 import { useState } from 'react';
+import ClanTeamsRows from './ClanTeamsRows';
+import type { ClanTeams } from '@/lib/perClanTeams';
 import ClanCrest from '@/components/ClanCrest';
 import ClanPicker, { type PickedClan } from '@/components/ClanPicker';
 
@@ -55,12 +57,17 @@ export default function CoHostPanel({
   initial,
   cashPolicy: initialCashPolicy,
   settlement: initialSettlement,
+  clanTeams: initialTeams,
 }: {
   eventId: number;
   initial: CohostRow[];
   cashPolicy: string;
   settlement: EventSettlement | null;
+  clanTeams: ClanTeams;
 }) {
+  const [clanTeams, setClanTeams] = useState(initialTeams);
+  // Null while unchanged; saved with the rest of the panel.
+  const [teamsDraft, setTeamsDraft] = useState<boolean | null>(null);
   const [cohosts, setCohosts] = useState(initial);
   // Cash policy and each co-host's board access are DRAFTS until Save — clicking an option is not
   // committing to it. `cohosts` holds what's saved; `boardDraft` only the unsaved flips.
@@ -80,7 +87,7 @@ export default function CoHostPanel({
   const savedAccess = (c: CohostRow) => parseBoardAccess(c.boardAccess, c.staffCanEditBoard);
   const boardAccess = (c: CohostRow) => boardDraft[c.id] ?? savedAccess(c);
   const changedBoard = cohosts.filter((c) => c.id in boardDraft && !sameAccess(boardDraft[c.id], savedAccess(c)));
-  const dirty = cashPolicy !== savedCash || changedBoard.length > 0;
+  const dirty = cashPolicy !== savedCash || changedBoard.length > 0 || (teamsDraft !== null && teamsDraft !== clanTeams.on);
 
   async function save(): Promise<boolean> {
     setSaving(true);
@@ -101,10 +108,12 @@ export default function CoHostPanel({
         await patch({ cashPolicy });
         setSavedCash(cashPolicy);
       }
+      if (teamsDraft !== null && teamsDraft !== clanTeams.on) await patch({ clanTeams: teamsDraft });
       for (const c of changedBoard) {
         await patch({ cohostId: c.id, boardAccess: boardDraft[c.id] });
       }
       setBoardDraft({});
+      setTeamsDraft(null);
       setCustomOpen({});
       // The settlement table is computed under the saved policy — re-read it.
       await refresh();
@@ -121,6 +130,7 @@ export default function CoHostPanel({
 
   function discard() {
     setCashPolicy(savedCash);
+    setTeamsDraft(null);
     setBoardDraft({});
     setCustomOpen({});
     setError(null);
@@ -132,6 +142,7 @@ export default function CoHostPanel({
       const data = await res.json();
       setCohosts(data.cohosts ?? []);
       setSettlement(data.settlement ?? null);
+      if (data.clanTeams) setClanTeams(data.clanTeams);
     }
   }
 
@@ -296,10 +307,15 @@ export default function CoHostPanel({
       </div>
       {error && <p className="px-5 pb-3 text-[12.5px] text-accent-red">{error}</p>}
       <p className="px-5 pb-4 text-[12px] text-text-muted">
-        Once they accept, their clan gets its own team here. Their staff put their members on it, answer their members&rsquo;
+        Once they accept, your clan and theirs each get a team here, with a link to send out. Their staff put their members on it, answer their members&rsquo;
         sign-ups and check their proof{cashPolicy === 'host-holds' ? '' : ', and collect their fees'}. The board, the draft and{' '}
         {cashPolicy === 'each-settles' ? 'your own winners' : cashPolicy === 'host-holds' ? 'all the money' : 'the payouts'} stay yours.
       </p>
+
+      {/* Once somebody has said yes there are clans to put on teams. */}
+      {(clanTeams.on || cohosts.some((c) => c.status === 'accepted')) && (
+        <ClanTeamsRows eventId={eventId} teams={clanTeams} on={teamsDraft ?? clanTeams.on} onChange={setTeamsDraft} onLinked={refresh} />
+      )}
 
       {/* Who holds the cash */}
       <SettingRow title="Who holds the cash" stack>

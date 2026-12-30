@@ -20,7 +20,7 @@ import { rosterSeatOpensEventSql } from '@/lib/seatScope';
 import { sanitizeProfile, serializeProfile } from '@/lib/signup';
 import { captureStartingStatsSoon } from '@/lib/startingStats';
 import { standardFeeForAccount } from '@/lib/entryFee';
-import { placementOf } from '@/lib/teamPlacement';
+import { placementOf, placesOnEntry } from '@/lib/teamPlacement';
 import { enrolPlaced } from '@/lib/teamPlacementDb';
 import { PlanLimitError } from '@/lib/creatorPlansDb';
 import { SignupChangedError, withHostEventRoom } from '@/lib/friendEvents';
@@ -193,7 +193,7 @@ export async function signUpOnBehalf(input: {
   // The draft-pool row, idempotently — or, on an auto-balanced or solo board with no team named, the
   // seat the placement gives them, exactly as if they had signed up themselves (lib/teamPlacementDb).
   const placement = placementOf(event);
-  if (teamId == null && (placement === 'auto' || placement === 'solo') && (!player || player.teamId == null)) {
+  if (teamId == null && placesOnEntry(event) && (!player || player.teamId == null)) {
     await enrolPlaced(
       {
         id: event.id,

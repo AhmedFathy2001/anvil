@@ -4,10 +4,12 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
+import CohostInvites from '@/components/CohostInvites';
+import { pendingCoHostInvites } from '@/lib/coHost';
 import CompetitionInvites from '@/components/weekly/CompetitionInvites';
 import OptOutToggle from '@/components/weekly/OptOutToggle';
 import { competitionInvitesForClan, entryStatus } from '@/lib/competitionTeamsDb';
-import { atLeast } from '@/lib/clanRoles';
+import { atLeast, holdsModeratorTier } from '@/lib/clanRoles';
 import ClanLink from '@/components/ClanLink';
 import { listClanEvents, type ClanEventView } from '@/lib/clanEvents';
 import { takesNames } from '@/lib/clanEventModules';
@@ -138,6 +140,8 @@ export default async function EventsIndexPage({
   const compInvites = atLeast(session?.role, 'admin')
     ? (await competitionInvitesForClan(clan.id)).filter((i) => i.status === 'pending')
     : [];
+  // Clans asking this one to co-host: an owner/admin answers, a moderator sees that one is waiting.
+  const cohostInvites = holdsModeratorTier(session) ? await pendingCoHostInvites(clan.id) : [];
   // "You're in · Opt out" for each running or upcoming week the viewer is entered in.
   const myEntries = session?.playerId
     ? (
@@ -258,9 +262,10 @@ export default async function EventsIndexPage({
           Everything waiting on this viewer, each with one button: an open sign-up, an entry they
           still owe, a starting shot, a draft they captain, and for owners and admins a clan's
           invite to race. */}
-      {(needs.length > 0 || compInvites.length > 0) && (
+      {(needs.length > 0 || compInvites.length > 0 || cohostInvites.length > 0) && (
         <>
           <SectionHead title="Needs you" />
+          {cohostInvites.length > 0 && <CohostInvites initial={cohostInvites} canAnswer={atLeast(session?.role, 'admin')} />}
           {compInvites.length > 0 && <CompetitionInvites initial={compInvites} />}
           {needs.length > 0 && (
             <CompetitionRowList count={needs.length}>

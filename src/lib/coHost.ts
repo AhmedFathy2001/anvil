@@ -12,29 +12,16 @@
 import { parseBoardAccess, staffCanEditFrom, type BoardAccess } from '@/lib/cohostBoardAccess';
 import { blockClan, inviteGate, reinvitedAt } from '@/lib/clanBlocks';
 import { CREATOR_NOT_AVAILABLE, clanKindOf } from '@/lib/creatorSpaces';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { db } from '@/db';
-import { clanStaff, hosts, eventCohosts, eventParticipants, events, teams, teamStaff, userNotices } from '@/db/schema';
+import { clanStaff, hosts, eventCohosts, eventParticipants, events, teamInvites, teams, teamStaff, userNotices } from '@/db/schema';
 import { atLeast } from '@/lib/clanRoles';
 import { clanPathOf } from '@/lib/clanScopedPaths';
+import { log } from '@/lib/logger';
+import { ensureClanTeam, setUpClanTeams } from '@/lib/perClanTeams';
 import { cohostBoardEventIds, grantedCohostedEventIds } from '@/lib/eventEditors';
-
-/** A stable team colour per clan, matched to the nav/profile crest hue. */
-export function teamColorForClan(slug: string): string {
-  let h = 0;
-  for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) % 360;
-  // HSL(h, 55%, 50%) → hex, so teams.color (a hex string the board reads) matches the crest.
-  const s = 0.55;
-  const l = 0.5;
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-  const hx = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
-  return `#${hx(r)}${hx(g)}${hx(b)}`;
-}
 
 export interface CohostRow {
   id: number;
@@ -118,7 +105,18 @@ export async function coHostKindRefusal(eventId: number, clanId: number): Promis
 /** user_notices kind of a co-host invite; `refId` is the event_cohosts row (lib/notices links it). */
 export const COHOST_INVITE_NOTICE_KIND = 'cohost-invite';
 
-/** Tell the invited clan's owner and admins in their bell: they are the ones who can answer. */
+/** Where an owner or admin answers the invites, inside their clan. */
+export const COHOST_INVITES_PATH = '/admin/events#cohost-invites';
+
+/** The Discord message, swappable in tests. */
+export const coHostDeps = {
+  dm: async (userId: number, msg: { title: string; description: string }, path: string, clanId: number): Promise<boolean> => {
+    const { discordDm } = await import('@/lib/ownershipClaims');
+    return discordDm(userId, msg, path, clanId);
+  },
+};
+
+/** Tell the invited clan's owner and admins in their bell and by Discord message: they are the ones who can answer. */
 async function tellInvitedStaff(inviteId: number, eventId: number, clanId: number): Promise<void> {
   const [ev] = await db
     .select({ event: events.name, host: hosts.name })
@@ -133,16 +131,22 @@ async function tellInvitedStaff(inviteId: number, eventId: number, clanId: numbe
   const to = staff.flatMap((s) => (s.userId == null ? [] : [s.userId]));
   if (!ev || to.length === 0) return;
   const createdAt = new Date().toISOString();
+  const title = `${ev.host} invited you to co-host ${ev.event}`;
+  const body = 'Accepting gives your clan its own team on their board, run by your staff. You can look at the board first.';
   await db.insert(userNotices).values(
     to.map((userId) => ({
       userId,
       kind: COHOST_INVITE_NOTICE_KIND,
       refId: inviteId,
-      title: `${ev.host} invited you to co-host ${ev.event}`,
-      body: 'Accepting gives your clan its own team on their board, run by your staff. You can look at the board first.',
+      title,
+      body,
       createdAt,
     })),
   );
+  const [clan] = await db.select({ slug: hosts.slug, kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId));
+  if (!clan) return;
+  // Best effort: the bot may not share a server with them.
+  for (const userId of to) void coHostDeps.dm(userId, { title, description: body }, clanPathOf(clan, COHOST_INVITES_PATH), clanId).catch(() => false);
 }
 
 /** Invite a clan to co-host an event. Returns the (possibly pre-existing) co-host row's id. */
@@ -319,27 +323,8 @@ async function grantTeamStaffToClan(teamId: number, clanId: number, byUserId: nu
  * it. Idempotent: one team per (event, clan), and a staff seat only where one isn't already held.
  */
 export async function provisionCoHostTeam(eventId: number, clanId: number, byUserId: number | null): Promise<number> {
-  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { name: true, slug: true } });
-  if (!clan) throw new Error('No such clan');
-
-  // Reuse a team already tagged to this clan on this event (a re-run, or a hand-made one).
-  let teamId =
-    (
-      await db
-        .select({ id: teams.id })
-        .from(teams)
-        .where(and(eq(teams.eventId, eventId), eq(teams.clanId, clanId)))
-        .then((r) => r[0])
-    )?.id ?? null;
-
-  if (teamId == null) {
-    const [team] = await db
-      .insert(teams)
-      .values({ eventId, clanId, name: clan.name, color: teamColorForClan(clan.slug) })
-      .returning({ id: teams.id });
-    teamId = team.id;
-  }
-
+  // Reuses a team already tagged to this clan on this event (a re-run, or a hand-made one).
+  const teamId = await ensureClanTeam(eventId, clanId);
   await grantTeamStaffToClan(teamId, clanId, byUserId);
   return teamId;
 }
@@ -450,6 +435,11 @@ export async function acceptCoHostInvite(
   } else if (row.teamId == null) {
     await db.update(eventCohosts).set({ teamId }).where(eq(eventCohosts.id, cohostId));
   }
+  // The host's own team and a link for each clan. The yes stands even if this part fails: the host
+  // can still make them from the co-host settings.
+  if (row.status !== 'accepted') {
+    await setUpClanTeams(row.eventId, teamId, byUserId).catch((err) => log.error('cohost.clan-teams', { eventId: row.eventId }, err));
+  }
 
   return { ok: true, teamId };
 }
@@ -539,6 +529,12 @@ export async function endCoHosting(
       await db.delete(teamStaff).where(eq(teamStaff.teamId, row.teamId));
       await db.delete(teams).where(eq(teams.id, row.teamId));
       removedTeam = true;
+    } else {
+      // The team stays for its players, but the clan's link stops adding more.
+      await db
+        .update(teamInvites)
+        .set({ revokedAt: new Date().toISOString() })
+        .where(and(eq(teamInvites.teamId, row.teamId), isNull(teamInvites.revokedAt)));
     }
   }
 
