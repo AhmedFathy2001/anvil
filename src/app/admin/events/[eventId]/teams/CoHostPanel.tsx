@@ -307,7 +307,7 @@ export default function CoHostPanel({
       </div>
       {error && <p className="px-5 pb-3 text-[12.5px] text-accent-red">{error}</p>}
       <p className="px-5 pb-4 text-[12px] text-text-muted">
-        Once they accept, your clan and theirs each get a team here, with a link to send out. Their staff put their members on it, answer their members&rsquo;
+        Once they accept, your clan and theirs each get a team here, and you can make a link for each. Their staff put their members on it, answer their members&rsquo;
         sign-ups and check their proof{cashPolicy === 'host-holds' ? '' : ', and collect their fees'}. The board, the draft and{' '}
         {cashPolicy === 'each-settles' ? 'your own winners' : cashPolicy === 'host-holds' ? 'all the money' : 'the payouts'} stay yours.
       </p>

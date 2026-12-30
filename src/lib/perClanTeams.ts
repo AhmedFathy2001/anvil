@@ -120,17 +120,16 @@ async function firstLink(eventId: number, teamId: number, byUserId: number | nul
 }
 
 /**
- * A clan just said yes to co-hosting: the host gets a team too, and each clan's team gets its link.
- * The host's own is skipped when it already built teams of its own (a draft against co-hosts).
+ * A clan just said yes to co-hosting: the host plays as a team too, unless it already built teams of
+ * its own (a draft against co-hosts). No links here: one skips the host's OK, and a team's staff can
+ * see it, so it is only ever made by the host (clanTeamLink, setClanTeams), never by the other clan's yes.
  */
-export async function setUpClanTeams(eventId: number, coHostTeamId: number, byUserId: number | null): Promise<void> {
-  await firstLink(eventId, coHostTeamId, byUserId);
+export async function setUpHostTeam(eventId: number): Promise<void> {
   // clan-scope: global -- the event an accepted invite names; its host is who gets the team.
   const [ev] = await db.select({ clanId: events.clanId }).from(events).where(eq(events.id, eventId));
   if (!ev) return;
   const [ownBuilt] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.eventId, eventId), isNull(teams.clanId))).limit(1);
-  if (ownBuilt) return;
-  await firstLink(eventId, await ensureClanTeam(eventId, ev.clanId), byUserId);
+  if (!ownBuilt) await ensureClanTeam(eventId, ev.clanId);
 }
 
 export interface ClanTeamRow {

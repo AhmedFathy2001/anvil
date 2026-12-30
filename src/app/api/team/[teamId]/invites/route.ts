@@ -51,6 +51,8 @@ async function gate(teamId: number) {
     team,
     event,
     captainInvites,
+    // A link seats whoever opens it with no OK, so a plain player on the team never gets to read one.
+    maySee: isAdmin || !!membership?.canManage,
     mayMint: mayMintInvite({
       isAdmin,
       isCaptain: !!membership?.isCaptain,
@@ -94,7 +96,7 @@ export async function GET(
   return NextResponse.json({
     mayMint: ctx.mayMint,
     captainInvites: ctx.captainInvites,
-    invites: await listFor(id, ctx.team.eventId),
+    invites: ctx.maySee ? await listFor(id, ctx.team.eventId) : [],
   });
 }
 

@@ -37,6 +37,12 @@ async function event(over: Record<string, unknown> = {}) {
 }
 const reload = async (id: number) => (await L.db.query.events.findFirst({ where: eq(L.schema.events.id, id) }))!;
 const teamsOf = (id: number) => L.db.select().from(L.schema.teams).where(eq(L.schema.teams.eventId, id));
+const staffOf = (id: number) =>
+  L.db
+    .select({ userId: L.schema.teamStaff.userId })
+    .from(L.schema.teamStaff)
+    .innerJoin(L.schema.teams, eq(L.schema.teams.id, L.schema.teamStaff.teamId))
+    .where(eq(L.schema.teams.eventId, id));
 async function accept(eventId: number) {
   const { id } = await C.inviteCoHost(eventId, rival, hostOwner);
   const r = await C.acceptCoHostInvite(id, rivalOwner);
@@ -113,17 +119,25 @@ test('an invite messages the invited clan’s owner and admins, not its moderato
   const ev = await event();
   await C.inviteCoHost(ev.id, rival, hostOwner);
   assert.deepEqual(dms, [{ userId: rivalOwner, path: '/c/rival/admin/events#cohost-invites', clanId: rival }]);
+
+  // Withdrawn and sent again the same day: in the bell, but no second message.
+  const [row] = await L.db.select().from(L.schema.eventCohosts).where(eq(L.schema.eventCohosts.eventId, ev.id));
+  await C.endCoHosting(row.id, hostOwner);
+  await C.inviteCoHost(ev.id, rival, hostOwner);
+  assert.equal(dms.length, 1);
 });
 
-test('a yes gives both clans a team and one link each', async () => {
+test('a yes gives both clans a team, and leaves the links to the host', async () => {
   const ev = await event();
   await accept(ev.id);
   const view = await T.clanTeamsOf(await reload(ev.id));
   assert.equal(view.on, false, 'the switch is the host’s to flip');
   assert.deepEqual(view.clans.map((c) => [c.name, c.isHost, c.teamId != null, !!c.link]), [
-    ['Host Clan', true, true, true],
-    ['Rival Clan', false, true, true],
+    ['Host Clan', true, true, false],
+    ['Rival Clan', false, true, false],
   ]);
+  await T.setClanTeams(await reload(ev.id), true, hostOwner);
+  assert.ok((await T.clanTeamsOf(await reload(ev.id))).clans.every((c) => c.link), 'the host’s switch makes them');
   const [a, b] = await teamsOf(ev.id);
   assert.notEqual(a.color, b.color);
 });
@@ -191,15 +205,19 @@ test('a link is made once, only for a clan running the event, and stays off when
   assert.equal(await T.clanTeamLink(await reload(ev.id), other, hostOwner), null);
   await db.update(s.teamInvites).set({ revokedAt: 'x' }).where(eq(s.teamInvites.eventId, ev.id));
   await T.setClanTeams(await reload(ev.id), true, hostOwner);
-  assert.ok((await T.clanTeamsOf(await reload(ev.id))).clans.every((c) => c.link === null), 'the switch does not turn links back on');
+  const links = new Map((await T.clanTeamsOf(await reload(ev.id))).clans.map((c) => [c.clanId, c.link]));
+  assert.equal(links.get(rival), null, 'the switch does not turn a link back on');
+  assert.ok(links.get(host), 'a team that never had one gets its first');
 });
 
-test('removing a co-host with players on its team turns its link off', async () => {
+test('removing a co-host with players on its team ends its staff’s seats and its link', async () => {
   const ev = await event();
   const cohostId = await accept(ev.id);
+  assert.equal((await staffOf(ev.id)).length, 2);
   await T.setClanTeams(await reload(ev.id), true, hostOwner);
   const teamId = await enter(ev.id, await player(rival, 'R9'));
   assert.deepEqual(await C.endCoHosting(cohostId, hostOwner), { ok: true, removedTeam: false });
   const live = (await L.db.select().from(L.schema.teamInvites).where(eq(L.schema.teamInvites.teamId, teamId!))).filter((i) => !i.revokedAt);
   assert.equal(live.length, 0);
+  assert.deepEqual(await staffOf(ev.id), []);
 });

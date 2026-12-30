@@ -12,7 +12,7 @@
 import { parseBoardAccess, staffCanEditFrom, type BoardAccess } from '@/lib/cohostBoardAccess';
 import { blockClan, inviteGate, reinvitedAt } from '@/lib/clanBlocks';
 import { CREATOR_NOT_AVAILABLE, clanKindOf } from '@/lib/creatorSpaces';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, like, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { db } from '@/db';
@@ -20,7 +20,7 @@ import { clanStaff, hosts, eventCohosts, eventParticipants, events, teamInvites,
 import { atLeast } from '@/lib/clanRoles';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import { log } from '@/lib/logger';
-import { ensureClanTeam, setUpClanTeams } from '@/lib/perClanTeams';
+import { ensureClanTeam, setUpHostTeam } from '@/lib/perClanTeams';
 import { cohostBoardEventIds, grantedCohostedEventIds } from '@/lib/eventEditors';
 
 export interface CohostRow {
@@ -133,6 +133,17 @@ async function tellInvitedStaff(inviteId: number, eventId: number, clanId: numbe
   const createdAt = new Date().toISOString();
   const title = `${ev.host} invited you to co-host ${ev.event}`;
   const body = 'Accepting gives your clan its own team on their board, run by your staff. You can look at the board first.';
+  // One Discord message a day per inviting clan: withdrawing and inviting again would otherwise message
+  // them every time. The bell still gets every invite.
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+  const messaged = new Set(
+    (
+      await db
+        .select({ userId: userNotices.userId, title: userNotices.title })
+        .from(userNotices)
+        .where(and(inArray(userNotices.userId, to), eq(userNotices.kind, COHOST_INVITE_NOTICE_KIND), gt(userNotices.createdAt, dayAgo)))
+    ).flatMap((n) => (n.title.startsWith(`${ev.host} invited you`) ? [n.userId] : [])),
+  );
   await db.insert(userNotices).values(
     to.map((userId) => ({
       userId,
@@ -146,7 +157,7 @@ async function tellInvitedStaff(inviteId: number, eventId: number, clanId: numbe
   const [clan] = await db.select({ slug: hosts.slug, kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId));
   if (!clan) return;
   // Best effort: the bot may not share a server with them.
-  for (const userId of to) void coHostDeps.dm(userId, { title, description: body }, clanPathOf(clan, COHOST_INVITES_PATH), clanId).catch(() => false);
+  for (const userId of to.filter((id) => !messaged.has(id))) void coHostDeps.dm(userId, { title, description: body }, clanPathOf(clan, COHOST_INVITES_PATH), clanId).catch(() => false);
 }
 
 /** Invite a clan to co-host an event. Returns the (possibly pre-existing) co-host row's id. */
@@ -289,6 +300,9 @@ export async function clansRunningEvents(eventIds: number[]): Promise<Map<number
   return out;
 }
 
+/** Ends the note on a staff seat that co-hosting handed out. */
+const COHOST_SEAT_NOTE = 'staff (co-host)';
+
 /**
  * Hand a clan's staff (moderator and up — the people who run its side) the team_staff seats to run a
  * team. Idempotent: a seat only where one isn't already held, so a retry never duplicates. Shared by
@@ -313,7 +327,7 @@ async function grantTeamStaffToClan(teamId: number, clanId: number, byUserId: nu
   const toGrant = wanted.filter((u) => !already.has(u));
   if (toGrant.length > 0) {
     await db.insert(teamStaff).values(
-      toGrant.map((userId) => ({ teamId, userId, grantedByUserId: byUserId, note: `${clan?.name ?? 'Co-host'} staff (co-host)` })),
+      toGrant.map((userId) => ({ teamId, userId, grantedByUserId: byUserId, note: `${clan?.name ?? 'Co-host'} ${COHOST_SEAT_NOTE}` })),
     );
   }
 }
@@ -435,10 +449,10 @@ export async function acceptCoHostInvite(
   } else if (row.teamId == null) {
     await db.update(eventCohosts).set({ teamId }).where(eq(eventCohosts.id, cohostId));
   }
-  // The host's own team and a link for each clan. The yes stands even if this part fails: the host
-  // can still make them from the co-host settings.
+  // The host's own team. The yes stands even if this part fails: the host can still make it from the
+  // co-host settings.
   if (row.status !== 'accepted') {
-    await setUpClanTeams(row.eventId, teamId, byUserId).catch((err) => log.error('cohost.clan-teams', { eventId: row.eventId }, err));
+    await setUpHostTeam(row.eventId).catch((err) => log.error('cohost.clan-teams', { eventId: row.eventId }, err));
   }
 
   return { ok: true, teamId };
@@ -518,27 +532,35 @@ export async function endCoHosting(
   // Take the team away only when nobody is on it. A team with players is somebody's roster work, and
   // deleting it silently would be a worse outcome than leaving a tagged team behind for the host to
   // deal with deliberately.
-  let removedTeam = false;
-  if (row.teamId != null) {
-    const [player] = await db
-      .select({ id: eventParticipants.id })
-      .from(eventParticipants)
-      .where(eq(eventParticipants.teamId, row.teamId))
-      .limit(1);
+  const teamId = row.teamId;
+  const removedTeam = await db.transaction(async (tx) => {
+    await tx.delete(eventCohosts).where(eq(eventCohosts.id, cohostId));
+    if (teamId == null) return false;
+    const [player] = await tx.select({ id: eventParticipants.id }).from(eventParticipants).where(eq(eventParticipants.teamId, teamId)).limit(1);
     if (!player) {
-      await db.delete(teamStaff).where(eq(teamStaff.teamId, row.teamId));
-      await db.delete(teams).where(eq(teams.id, row.teamId));
-      removedTeam = true;
-    } else {
-      // The team stays for its players, but the clan's link stops adding more.
-      await db
-        .update(teamInvites)
-        .set({ revokedAt: new Date().toISOString() })
-        .where(and(eq(teamInvites.teamId, row.teamId), isNull(teamInvites.revokedAt)));
+      await tx.delete(teamStaff).where(eq(teamStaff.teamId, teamId));
+      await tx.delete(teams).where(eq(teams.id, teamId));
+      return true;
     }
-  }
-
-  await db.delete(eventCohosts).where(eq(eventCohosts.id, cohostId));
+    // The team stays for its players, but the leaving clan stops running it: its staff lose their seats
+    // on it (today's staff, and anyone seated by the co-hosting itself), and its links stop working.
+    await tx
+      .delete(teamStaff)
+      .where(
+        and(
+          eq(teamStaff.teamId, teamId),
+          or(
+            inArray(teamStaff.userId, tx.select({ id: clanStaff.userId }).from(clanStaff).where(eq(clanStaff.clanId, row.clanId))),
+            like(teamStaff.note, `%${COHOST_SEAT_NOTE}`),
+          ),
+        ),
+      );
+    await tx
+      .update(teamInvites)
+      .set({ revokedAt: new Date().toISOString() })
+      .where(and(eq(teamInvites.teamId, teamId), isNull(teamInvites.revokedAt)));
+    return false;
+  });
   return { ok: true, removedTeam };
 }
 
