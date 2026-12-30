@@ -167,6 +167,8 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
     const active = isActive(clanHere, item) || (!!publicPath && under(clanHere, publicPath)) || !!item.children?.some((k) => childOn(clanHere, k));
     // A row holding several pages goes to the first of them (the page members see) and opens the rest
     // as a menu in its place, in the one click: the menu now, the page as soon as it arrives.
+    // In the phone drawer it only opens the menu: going to the page would shut the drawer before
+    // anything in the menu could be picked.
     if (item.children) {
       return (
         <ClanLink
@@ -175,7 +177,13 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
           href={item.children[0].href}
           onClick={(e) => {
             // Opened in another tab: this one stays as it is.
-            if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) openMenu(menuKey(item));
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            if (open) {
+              e.preventDefault();
+              // The drawer shuts on any link clicked in it (below).
+              e.stopPropagation();
+            }
+            openMenu(menuKey(item));
           }}
           data-testid={`rail-open-${item.row ?? item.href}`}
           className={rowClass(active, item.quiet)}
