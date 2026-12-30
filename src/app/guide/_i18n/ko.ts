@@ -3646,7 +3646,7 @@ const ko: PartialGuideDict = {
         },
       ],
       outro:
-        'Staff & roles의 역할 아래에는 관리자 아래 모든 사람(일반 멤버 포함)을 위한 세 개의 상자가 있습니다. **Can edit board tiles**는 모든 보드의 Board 탭에 있는 **Edit**와 Task library를 열어 줍니다. **Can create events**는 **New event**를 추가합니다. 보드를 만들고 칸을 채울 수 있지만, 설정, 팀, 신청은 관리자가 맡습니다. **Can write guides**는 클랜 가이드를 쓸 수 있게 합니다. 관리자는 이미 셋 다 가지고 있습니다.',
+        'Staff & roles의 역할 아래에는 관리자 아래 모든 사람(일반 멤버 포함)을 위한 네 개의 상자가 있습니다. **Can edit board tiles**는 모든 보드의 Board 탭에 있는 **Edit**와 Task library를 열어 줍니다. **Can create events**는 **New event**를 추가합니다. 보드를 만들고 칸을 채울 수 있지만, 설정, 팀, 신청은 관리자가 맡습니다. **Can change event settings**는 각 이벤트의 설정(모습, 날짜, 신청, 팀, 규칙, 채팅)을 바꿀 수 있게 합니다. 참가비, 상품, 공동 호스트, 스태프, 이벤트 종류, 그리고 종료나 삭제는 관리자가 맡습니다. **Can write guides**는 클랜 가이드를 쓸 수 있게 합니다. 관리자는 이미 네 개 모두 가지고 있습니다.',
     },
 
     assign: {
@@ -3698,13 +3698,14 @@ const ko: PartialGuideDict = {
     table: {
       title: '누가 무엇을 할 수 있나',
       intro:
-        '관리 화면에서 각 역할이 닿는 범위입니다. “체크 시”는 Staff & roles의 **Can edit board tiles**, **Can create events** 또는 **Can write guides** 체크박스를 말합니다.',
+        '관리 화면에서 각 역할이 닿는 범위입니다. “체크 시”는 Staff & roles의 **Can edit board tiles**, **Can create events**, **Can change event settings** 또는 **Can write guides** 체크박스를 말합니다.',
       areaLabel: '영역',
       columns: ['소유자', 'Admin', '회계 담당', '관리자', '멤버'],
       rows: [
         { area: '대시보드', cells: ['가능', '가능', '가능', '가능', '불가'] },
         { area: '새 이벤트 생성', cells: ['가능', '가능', '체크 시', '체크 시', '체크 시'] },
         { area: '이벤트: 편집, 팀, 신청, 시작', cells: ['가능', '가능', '불가', '불가', '불가'] },
+        { area: '이벤트 설정: 모습, 날짜, 신청, 팀, 규칙, 채팅', cells: ['가능', '가능', '체크 시', '체크 시', '체크 시'] },
         { area: '보드 칸과 Task library', cells: ['가능', '가능', '체크 시', '체크 시', '체크 시'] },
         { area: '확인할 증빙', cells: ['가능', '가능', '가능', '가능', '불가'] },
         { area: '주간 대회', cells: ['가능', '가능', '가능', '가능', '불가'] },
@@ -3741,6 +3742,10 @@ const ko: PartialGuideDict = {
         {
           term: '보드 편집자',
           body: '그 보드의 칸을 만들고 편집합니다. 이벤트의 **Settings** → **Staff** → **Board staff**에서 주거나, Staff & roles에서 그 사람 작업 메뉴의 **Boards…**로 줍니다. 이걸 받은 멤버는 관리 화면에서 자기 보드만 봅니다.',
+        },
+        {
+          term: '설정 편집자',
+          body: '그 이벤트의 모습, 날짜, 신청, 팀, 규칙, 채팅을 바꾸며, 돈, 공동 호스트, 스태프는 건드리지 않습니다. 같은 곳에서 주어지며, 단독으로 또는 **Board editor**와 함께 주어질 수 있습니다.',
         },
         {
           term: '보드 회계 담당',

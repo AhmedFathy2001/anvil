@@ -46,7 +46,7 @@ export interface StaffNav {
 
 export async function staffNavFor(session: UserPayload | null, clan: ClanContext | null): Promise<StaffNav | null> {
   if (!session || !clan || isGoalsHost(clan)) return null;
-  const isStaffHere = isStaffRole(session.role) || session.canEditTiles || session.canEditGuides;
+  const isStaffHere = isStaffRole(session.role) || session.canEditTiles || session.canEditGuides || session.settingsScope !== 'none';
   if (!isStaffHere) return null;
 
   const access = {
@@ -56,6 +56,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     canEditGuides: session.canEditGuides,
     canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
+    settingsScope: session.settingsScope,
   };
   const creator = isCreatorSpace(clan);
   const isAdmin = atLeast(session.role, 'admin');
@@ -75,9 +76,11 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
   const isScopedEditor = !isStaffRole(session.role) && session.canEditTiles;
   const isGuideWriter = !isStaffRole(session.role) && session.canEditGuides;
   const isBoardTreasurer = session.role === 'treasurer' && session.treasurerScope === 'assigned';
-  const boardsOnly = isScopedEditor || isBoardTreasurer;
+  // Event settings and no tier: the events they may set up (their settings pages), and no more.
+  const isSettingsOnly = !isStaffRole(session.role) && !session.canEditTiles && session.settingsScope !== 'none';
+  const boardsOnly = isScopedEditor || isBoardTreasurer || isSettingsOnly;
 
-  const cohosted = isBoardTreasurer ? [] : await coHostedBoardLinks(clan.id, session.userId, isScopedEditor);
+  const cohosted = isBoardTreasurer || isSettingsOnly ? [] : await coHostedBoardLinks(clan.id, session.userId, isScopedEditor);
   const cohostedItems: SidebarItem[] = cohosted.map((b) => ({ href: b.href, label: b.name, icon: '🤝', matchPrefix: true }));
 
   if (boardsOnly || isGuideWriter) {
@@ -90,7 +93,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     ];
     return {
       label,
-      role: isBoardTreasurer ? 'board treasurer' : isScopedEditor && session.boardMoney ? 'board editor & treasurer' : isScopedEditor && isGuideWriter ? 'board & guide editor' : isScopedEditor ? 'board editor' : 'guide editor',
+      role: isBoardTreasurer ? 'board treasurer' : isScopedEditor && session.boardMoney ? 'board editor & treasurer' : isScopedEditor && isGuideWriter ? 'board & guide editor' : isScopedEditor ? 'board editor' : isSettingsOnly ? 'settings editor' : 'guide editor',
       items,
       primary: session.canCreateEvents ? { href: '/admin/events/new', label: '+ New event' } : undefined,
     };

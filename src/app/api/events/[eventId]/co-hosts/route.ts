@@ -7,7 +7,7 @@ import { parseTypedSlug, slugIn } from '@/lib/clanSlugLookup';
 import { eventForRequest } from '@/lib/eventScope';
 import { verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
-import { coHostKindRefusal, cohostsForEvent, inviteCoHost, setCohostBoardAccess, setCohostStaffCanEditBoard } from '@/lib/coHost';
+import { coHostKindRefusal, cohostsForEvent, inviteCoHost, setCohostBoardAccess, setCohostStaffCanEditBoard, setCohostStaffCanEditSettings } from '@/lib/coHost';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 import { settlementForEvent } from '@/lib/coHostSettlement';
 import { clanCan, minPlanNameFor } from '@/lib/entitlements';
@@ -49,7 +49,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
 /**
  * Host-admin settings on the event's co-hosting: who holds the cash (`cashPolicy`), whether players go
  * on their own clan's team (`clanTeams`), or whether one
- * co-host's staff may author the board (`cohostId` + `staffCanEditBoard`).
+ * co-host's staff may author the board (`cohostId` + `staffCanEditBoard`) or change its settings
+ * (`cohostId` + `staffCanEditSettings`).
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ eventId: string }> }) {
   // A practice board (lib/practice) has none of this (lib/practiceGuard).
@@ -77,6 +78,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
     const access = await setCohostBoardAccess(eventId, cohostId, body.boardAccess);
     if (!access) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ ok: true, boardAccess: access });
+  }
+  if (body && 'staffCanEditSettings' in body) {
+    const cohostId = Number(body.cohostId);
+    if (!Number.isInteger(cohostId) || typeof body.staffCanEditSettings !== 'boolean') {
+      return NextResponse.json({ error: 'cohostId and staffCanEditSettings (boolean) are required' }, { status: 400 });
+    }
+    if (!(await setCohostStaffCanEditSettings(eventId, cohostId, body.staffCanEditSettings))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true });
   }
   if (body && 'staffCanEditBoard' in body) {
     const cohostId = Number(body.cohostId);

@@ -22,6 +22,7 @@ export default function TeamsMadePanel({
   perClan,
   lockedWhy,
   anchored = false,
+  limited = false,
 }: {
   eventId: number;
   initial: { placement: TeamPlacement; teamCount: number | null; teamCap: number | null; teamChoice: boolean };
@@ -31,6 +32,8 @@ export default function TeamsMadePanel({
   lockedWhy: string | null;
   /** Whatever draws it already carries #placement (settings/OneLineSetting). */
   anchored?: boolean;
+  /** The viewer has this event's settings, not its Players & teams or co-hosts. */
+  limited?: boolean;
 }) {
   const router = useRouter();
   const start = { placement: initial.placement, teamCount: initial.teamCount ?? DEFAULT_AUTO_TEAM_COUNT, teamCap: initial.teamCap ?? 0, teamChoice: initial.teamChoice };
@@ -84,7 +87,7 @@ export default function TeamsMadePanel({
       id={anchored ? undefined : 'placement'}
       title="How teams are made"
       description="Where each player lands once they are in. Captains, moving people and the draft itself are on Players & teams."
-      aside={
+      aside={limited ? undefined :
         <ClanLink href={`/admin/events/${eventId}/players`} className="text-[12.5px] text-gold hover:underline">
           Open Players & teams
         </ClanLink>
@@ -93,9 +96,11 @@ export default function TeamsMadePanel({
       {perClan ? (
         <p className="text-sm text-text-muted">
           Clan against clan: each player’s clan is their team.{' '}
-          <ClanLink href={`/admin/events/${eventId}/settings#cohosts`} className="text-gold hover:underline">
-            Change it with the co-hosts
-          </ClanLink>
+          {!limited && (
+            <ClanLink href={`/admin/events/${eventId}/settings#cohosts`} className="text-gold hover:underline">
+              Change it with the co-hosts
+            </ClanLink>
+          )}
         </p>
       ) : (
         <>

@@ -3655,7 +3655,7 @@ const sv: PartialGuideDict = {
         },
       ],
       outro:
-        'Tre rutor sitter under rollen på Staff & roles, för alla under admin, även vanliga medlemmar. **Can edit board tiles** öppnar **Edit** på Board-fliken för varje tavla och Task library. **Can create events** lägger till **New event**: de startar en tavla och fyller i rutorna, medan inställningar, lag och anmälningar stannar hos admins. **Can write guides** låter dem skriva klanens guider. Admins har alla tre redan.',
+        'Fyra rutor sitter under rollen på Staff & roles, för alla under admin, även vanliga medlemmar. **Can edit board tiles** öppnar **Edit** på Board-fliken för varje tavla och Task library. **Can create events** lägger till **New event**: de startar en tavla och fyller i rutorna, medan inställningar, lag och anmälningar stannar hos admins. **Can change event settings** öppnar inställningarna för varje event: utseende, datum, anmälningar, lag, regler och chatt. Avgifter, priser, medvärdar, staff, typ av event samt att avsluta eller ta bort det stannar hos admins. **Can write guides** låter dem skriva klanens guider. Admins har alla fyra redan.',
     },
 
     assign: {
@@ -3707,13 +3707,14 @@ const sv: PartialGuideDict = {
     table: {
       title: 'Vem får göra vad',
       intro:
-        'Vad varje roll når i adminytan. ”Om ikryssad” betyder rutan **Can edit board tiles**, **Can create events** eller **Can write guides** under Staff & roles.',
+        'Vad varje roll når i adminytan. ”Om ikryssad” betyder rutan **Can edit board tiles**, **Can create events**, **Can change event settings** eller **Can write guides** under Staff & roles.',
       areaLabel: 'Område',
       columns: ['Ägare', 'Admin', 'Kassör', 'Moderator', 'Medlem'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
         { area: 'Skapa ett nytt event', cells: ['Ja', 'Ja', 'Om ikryssad', 'Om ikryssad', 'Om ikryssad'] },
         { area: 'Event: redigera, lag, anmälningar, starta', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
+        { area: 'Eventinställningar: utseende, datum, anmälningar, lag, regler, chatt', cells: ['Ja', 'Ja', 'Om ikryssad', 'Om ikryssad', 'Om ikryssad'] },
         { area: 'Brädans rutor och Task library', cells: ['Ja', 'Ja', 'Om ikryssad', 'Om ikryssad', 'Om ikryssad'] },
         { area: 'Bevis att granska', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
         { area: 'Veckotävlingar', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
@@ -3750,6 +3751,10 @@ const sv: PartialGuideDict = {
         {
           term: 'Brädredaktör',
           body: 'bygger och redigerar den brädans rutor. Ges under eventets **Settings** → **Staff** → **Board staff**, eller med **Boards…** i en persons åtgärder under Staff & roles. En medlem som fått en ser bara sina brädor i adminytan.',
+        },
+        {
+          term: 'Inställningsredaktör',
+          body: 'ändrar utseende, datum, anmälningar, lag, regler och chatt för det eventet, och inget om pengarna, medvärdarna eller staffen. Ges på samma ställe, ensam eller tillsammans med **Board editor**.',
         },
         {
           term: 'Brädkassör',

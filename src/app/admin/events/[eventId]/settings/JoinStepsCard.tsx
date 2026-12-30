@@ -5,7 +5,7 @@ import { joinSentence, joinSteps, type JoinFlowEvent } from '@/lib/joinFlow';
  * The way in as this board has it set (lib/joinFlow), step by step, with the sentence players read on
  * the event page. Each step links to the setting below that changes it.
  */
-export default function JoinStepsCard({ eventId, event }: { eventId: number; event: JoinFlowEvent }) {
+export default function JoinStepsCard({ eventId, event, limited = false }: { eventId: number; event: JoinFlowEvent; /** No fee, Players & teams or Sign-ups pages to open. */ limited?: boolean }) {
   const steps = joinSteps(event);
   const here = `/admin/events/${eventId}/settings`;
   const anchor: Record<string, string> = { join: `${here}#who-gets-added`, ok: `${here}#straight-in`, pay: `${here}#fee`, team: `${here}#placement`, play: `/admin/events/${eventId}/settings#schedule` };
@@ -32,14 +32,18 @@ export default function JoinStepsCard({ eventId, event }: { eventId: number; eve
           );
           return (
             <li key={s.key} className="min-w-0">
-              <ClanLink href={href} className="block h-full rounded-lg border border-card-border bg-brown-dark/40 px-3 py-2.5 hover:border-gold/40">
-                {body}
-              </ClanLink>
+              {limited && s.key === 'pay' ? (
+                <div className="h-full rounded-lg border border-card-border bg-brown-dark/40 px-3 py-2.5">{body}</div>
+              ) : (
+                <ClanLink href={href} className="block h-full rounded-lg border border-card-border bg-brown-dark/40 px-3 py-2.5 hover:border-gold/40">
+                  {body}
+                </ClanLink>
+              )}
             </li>
           );
         })}
       </ol>
-      <p className="mt-3 text-[13px] text-text-muted">
+      {!limited && <p className="mt-3 text-[13px] text-text-muted">
         Who is waiting, who has paid and who is on which team:{' '}
         <ClanLink href={`/admin/events/${eventId}/players`} className="text-gold hover:underline">
           Players & teams
@@ -49,7 +53,7 @@ export default function JoinStepsCard({ eventId, event }: { eventId: number; eve
           Sign-ups
         </ClanLink>
         .
-      </p>
+      </p>}
     </section>
   );
 }

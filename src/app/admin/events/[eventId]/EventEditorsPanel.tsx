@@ -10,11 +10,11 @@ import CopyLinkButton from '@/components/CopyLinkButton';
 import type { OpenStaffInvite } from '@/lib/eventStaffInvites';
 
 // Admin-only panel (Overview tab) for granting board-scoped jobs on THIS event: authoring its
-// tiles, or running its money (sign-up fees + payouts). Adding a plain member auto-provisions the
+// tiles, changing its settings, or running its money (sign-up fees + payouts). Adding a plain member auto-provisions the
 // minimal login access they need to reach that one tab; removing their last grant reverses it.
 // Backed by /api/events/[eventId]/editors.
 
-type BoardRole = 'editor' | 'treasurer';
+type BoardRole = 'editor' | 'treasurer' | 'settings';
 
 interface EditorRow {
   userId: number;
@@ -40,6 +40,7 @@ function editsAllBoards(role: string, editorScope: string): boolean {
 
 const JOB = {
   editor: { label: 'Board editor', blurb: 'builds and edits this board\u2019s tiles' },
+  settings: { label: 'Settings editor', blurb: 'changes this event\u2019s look, dates, sign-ups, teams, rules and chat' },
   treasurer: { label: 'Board treasurer', blurb: 'collects this board\u2019s fees and runs its payouts' },
 } as const;
 
@@ -157,9 +158,9 @@ export default function EventEditorsPanel({ eventId }: { eventId: number }) {
 
   return (
     <SettingsCard title="Board staff" description={<>Hand one job on <span className="text-foreground/80">only this board</span> to someone who
-        shouldn&apos;t have it everywhere: authoring its tiles, or running its money. Adding a regular
-        member gives them just enough access to reach that one tab — useful when a visiting clan
-        brings its own treasurer for a clan-v-clan.</>}>
+        shouldn&apos;t have it everywhere: its tiles, its settings, or its money. One person can hold more
+        than one. They reach only what the job needs. A settings editor can&apos;t change fees, prizes, co-hosts,
+        staff or the type of event, and can&apos;t end or delete it.</>}>
 
       {loading ? (
         <p className="text-sm text-text-muted">Loading…</p>
@@ -200,8 +201,8 @@ export default function EventEditorsPanel({ eventId }: { eventId: number }) {
             <p className="text-sm text-text-muted mb-4">Nobody has a job on this board yet.</p>
           )}
 
-          <div className="mb-2 flex gap-1.5">
-            {(['editor', 'treasurer'] as const).map((k) => (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {(['editor', 'settings', 'treasurer'] as const).map((k) => (
               <button
                 key={k}
                 type="button"

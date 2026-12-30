@@ -66,10 +66,12 @@ export default async function EventLayout({
   // the tiles route, so this server-side check is what actually enforces per-board scoping.
   // Same rule for a board treasurer, and for someone who is both: either job on this board opens it,
   // and each page still asks for its own.
-  const jobs = session ? await boardJobsOn(session, id) : { edits: false, money: false };
+  const jobs = session ? await boardJobsOn(session, id) : { edits: false, money: false, settings: false };
   const scopedEditor = session?.role === 'editor' && session.editorScope === 'assigned';
   const scopedTreasurer = session?.role === 'treasurer' && session.treasurerScope === 'assigned';
-  if ((scopedEditor || scopedTreasurer) && !jobs.edits && !jobs.money) redirect(await clanHref('/admin/events'));
+  // Someone with no tier and no tiles is here for this event's settings, or not at all.
+  const scopedHere = scopedEditor || scopedTreasurer || (!session?.canEditTiles && !atLeast(session?.role, 'moderator'));
+  if (scopedHere && !jobs.edits && !jobs.money && !jobs.settings) redirect(await clanHref('/admin/events'));
   const isEditor = session?.role === 'editor' && jobs.edits;
   const isBoardTreasurer = (scopedEditor || scopedTreasurer) && jobs.money;
 
@@ -118,6 +120,7 @@ export default async function EventLayout({
     counts: stageCounts,
     tilesOnly: isEditor,
     moneyOnly: isBoardTreasurer,
+    settingsJob: jobs.settings && !atLeast(session?.role, 'admin'),
     taskNounPlural: nounPlural,
     surveyOn: (await getClanFeatures(event.clanId)).on('survey'),
     homeSettings: await homeSettingsFor(session?.role, event.clanId),
@@ -185,7 +188,7 @@ export default async function EventLayout({
           </div>
           <div className="min-w-0 flex-[1_1_18rem] sm:pt-11">
             <div className="flex flex-wrap items-center gap-2.5">
-              <EventTitle eventId={id} initialName={event.name} canEdit={atLeast(session?.role, 'admin')} />
+              <EventTitle eventId={id} initialName={event.name} canEdit={jobs.settings} />
               <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${status.cls}`}>{status.label}</span>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-sm text-text-muted">

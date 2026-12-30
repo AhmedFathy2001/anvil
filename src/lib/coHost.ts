@@ -53,6 +53,8 @@ export interface CohostRow {
   eventSignupFee: number | null;
   /** The host lets this clan's staff author the board with them. */
   staffCanEditBoard: boolean;
+  /** The host lets this clan's owner, admins and moderators change the event's settings (lib/eventSettingsAccess). */
+  staffCanEditSettings: boolean;
   /** What this clan may do with the tiles, per action (lib/cohostBoardAccess parseBoardAccess). */
   boardAccess: Record<string, unknown>;
 }
@@ -79,6 +81,7 @@ const COHOST_COLUMNS = {
   eventEndDate: events.endDate,
   eventSignupFee: events.signupFee,
   staffCanEditBoard: eventCohosts.staffCanEditBoard,
+  staffCanEditSettings: eventCohosts.staffCanEditSettings,
   boardAccess: eventCohosts.boardAccess,
 };
 
@@ -634,6 +637,16 @@ export async function setCohostStaffCanEditBoard(eventId: number, cohostId: numb
     .update(eventCohosts)
     // Clearing the per-action access makes it read from this switch again (lib/cohostBoardAccess).
     .set({ staffCanEditBoard: allowed, boardAccess: {} })
+    .where(and(eq(eventCohosts.id, cohostId), eq(eventCohosts.eventId, eventId)))
+    .returning({ id: eventCohosts.id });
+  return res.length > 0;
+}
+
+/** Host-admin: let a co-host clan's owner, admins and moderators change this event's settings, or stop. */
+export async function setCohostStaffCanEditSettings(eventId: number, cohostId: number, allowed: boolean): Promise<boolean> {
+  const res = await db
+    .update(eventCohosts)
+    .set({ staffCanEditSettings: allowed })
     .where(and(eq(eventCohosts.id, cohostId), eq(eventCohosts.eventId, eventId)))
     .returning({ id: eventCohosts.id });
   return res.length > 0;

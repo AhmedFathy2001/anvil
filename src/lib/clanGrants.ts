@@ -19,6 +19,8 @@ export interface ClanGrant {
   canEditGuides: boolean;
   /** May start a new event. Admins hold it implicitly; others by the flag, and only beside clan-wide tile editing. */
   canCreateEvents: boolean;
+  /** May change every event's settings here (lib/eventSettingsAccess). Admins hold it implicitly. */
+  canEditSettings: boolean;
   editorScope: 'all' | 'assigned';
   // Per clan, like every other authority field — see the note on clan_staff.treasurer_scope.
   treasurerScope: 'all' | 'assigned';
@@ -50,6 +52,7 @@ export async function clanGrant(clanId: number, userId: number): Promise<ClanGra
     // Any tier, a plain member included — "our Wintertodt writer" needs no moderator powers.
     canEditGuides: atLeast(role, 'admin') || row.canEditGuides,
     canCreateEvents: atLeast(role, 'admin') || (row.canCreateEvents && row.canEditTiles && row.editorScope !== 'assigned'),
+    canEditSettings: atLeast(role, 'admin') || row.canEditSettings,
     editorScope: (row.editorScope as 'all' | 'assigned') ?? 'all',
     treasurerScope: (row.treasurerScope as 'all' | 'assigned') ?? 'all',
     isOwner: role === 'owner',

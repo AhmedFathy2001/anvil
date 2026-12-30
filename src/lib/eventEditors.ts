@@ -5,11 +5,13 @@ import { and, eq, gt, inArray, isNull, or, type SQL } from 'drizzle-orm';
 
 // Board-scoped staff grants (event_editors). A grant lets someone do ONE job on ONE event without
 // holding the clan-wide role for it: 'editor' authors that board's tiles, 'treasurer' collects its
-// fees and runs its payouts. This module owns the grant lifecycle + the auto-provision side effects;
+// fees and runs its payouts, 'settings' changes how it is set up (lib/eventSettingsAccess). This module owns the grant lifecycle + the auto-provision side effects;
 // the auth gates live in lib/auth (verifyTileEditorForEvent / verifyEventTreasurer).
 
 /** The jobs a board grant can carry. */
-export type BoardRole = 'editor' | 'treasurer';
+export type BoardRole = 'editor' | 'treasurer' | 'settings';
+export const BOARD_ROLES: readonly BoardRole[] = ['editor', 'treasurer', 'settings'];
+export const isBoardRole = (v: unknown): v is BoardRole => BOARD_ROLES.includes(v as BoardRole);
 
 // User ids holding a board-editing grant for this event.
 export async function getEventEditorUserIds(eventId: number): Promise<number[]> {
@@ -132,6 +134,49 @@ export async function grantedCohostedEventIds(userId: number, clanId: number): P
   return [...new Set(rows.map((r) => r.eventId))];
 }
 
+/**
+ * Events of `hostClanId` whose settings this person may change by name or as a co-host's staff: a
+ * 'settings' job on the event, or owner, admin or moderator of an accepted co-host the host let in
+ * (event_cohosts.staff_can_edit_settings), an operator's live "act as" there included. Their own
+ * clan's "every event" tick is not read here (lib/clanGrants canEditSettings).
+ */
+export async function settingsEventIdsForUser(userId: number, hostClanId: number): Promise<number[]> {
+  const coHostStaff = and(
+    eq(eventCohosts.status, 'accepted'),
+    eq(eventCohosts.staffCanEditSettings, true),
+    eq(events.clanId, hostClanId),
+  );
+  const rows = await db
+    .select({ id: eventEditors.eventId })
+    .from(eventEditors)
+    .innerJoin(events, eq(events.id, eventEditors.eventId))
+    .where(and(eq(eventEditors.userId, userId), eq(eventEditors.role, 'settings'), eq(events.clanId, hostClanId)))
+    .unionAll(
+      db
+        .select({ id: eventCohosts.eventId })
+        .from(eventCohosts)
+        .innerJoin(events, eq(events.id, eventCohosts.eventId))
+        .innerJoin(clanStaff, and(eq(clanStaff.clanId, eventCohosts.clanId), eq(clanStaff.userId, userId)))
+        .where(and(coHostStaff, inArray(clanStaff.role, ['owner', 'admin', 'moderator']))),
+    )
+    .unionAll(
+      db
+        .select({ id: eventCohosts.eventId })
+        .from(eventCohosts)
+        .innerJoin(events, eq(events.id, eventCohosts.eventId))
+        .innerJoin(platformActAs, and(eq(platformActAs.clanId, eventCohosts.clanId), eq(platformActAs.userId, userId)))
+        .where(
+          and(
+            coHostStaff,
+            isNull(platformActAs.revokedAt),
+            gt(platformActAs.expiresAt, new Date().toISOString()),
+            inArray(platformActAs.role, ['admin', 'moderator']),
+          ),
+        ),
+    );
+  return [...new Set(rows.map((r) => r.id))];
+}
+
 /** Does this user run the money on this one board? */
 export async function isEventTreasurer(userId: number, eventId: number): Promise<boolean> {
   return hasBoardGrant(userId, eventId, 'treasurer');
@@ -173,6 +218,12 @@ export async function grantEventEditor(
     where: and(eq(clanStaff.clanId, ev.clanId), eq(clanStaff.userId, userId)),
     columns: { role: true },
   });
+  // The settings job is read from the grant itself (lib/auth settingsScope), so it needs no role: only
+  // a row here, so a private clan's pages open for them.
+  if (role === 'settings') {
+    if (!u) await db.insert(clanStaff).values({ clanId: ev.clanId, userId }).onConflictDoNothing();
+    return;
+  }
   if (!u || u.role === 'member') {
     const set =
       role === 'treasurer'
@@ -241,6 +292,8 @@ export async function revokeEventEditor(
  * clan's pages open to them. Anyone the clan added itself, or who has a character here, keeps theirs.
  */
 async function dropOutsiderRow(clanId: number, userId: number): Promise<void> {
+  // Another job here (the settings one adds no role, so the row alone doesn't show it).
+  if ((await assignedEventIdsForUser(userId, undefined, clanId)).length > 0) return;
   const [viaLink] = await db
     .select({ id: eventStaffInvites.id })
     .from(eventStaffInvites)
@@ -264,6 +317,7 @@ async function dropOutsiderRow(clanId: number, userId: number): Promise<void> {
       eq(clanStaff.role, 'member'),
       eq(clanStaff.canEditTiles, false),
       eq(clanStaff.canEditGuides, false),
+      eq(clanStaff.canEditSettings, false),
     ));
 }
 

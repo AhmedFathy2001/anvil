@@ -9,6 +9,13 @@ import { acceptStaffInvite } from '@/lib/eventStaffInvites';
 import { refusePractice } from '@/lib/practiceGuard';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
+/** What each job is logged as, and the page of the event it opens on. */
+const TAKEN = {
+  editor: { audit: 'editor_granted', page: 'tiles' },
+  treasurer: { audit: 'board_treasurer_granted', page: 'payouts' },
+  settings: { audit: 'board_settings_granted', page: 'settings' },
+} as const;
+
 // POST: take the board job a link offers (lib/eventStaffInvites). Reached with no clan in the address:
 // whoever was sent the link is, by definition, somebody the clan does not have yet.
 export async function POST(request: Request, { params }: { params: Promise<{ eventId: string; token: string }> }) {
@@ -37,13 +44,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
   db.insert(clanAuditLog)
     .values({
       clanId: event.clanId,
-      eventType: out.role === 'treasurer' ? 'board_treasurer_granted' : 'editor_granted',
+      eventType: TAKEN[out.role].audit,
       newValue: JSON.stringify({ userId: session.userId, eventId: event.id, role: out.role, via: 'link' }),
       actorUserId: session.userId,
     })
     .catch(() => {});
   // clan-scope: global -- the event above names its own clan; this is only that clan's address.
   const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { slug: true, kind: true } });
-  const page = `/admin/events/${event.id}/${out.role === 'treasurer' ? 'payouts' : 'tiles'}`;
+  const page = `/admin/events/${event.id}/${TAKEN[out.role].page}`;
   return NextResponse.json({ ok: true, href: clan ? clanPathOf(clan, page) : '/' });
 }

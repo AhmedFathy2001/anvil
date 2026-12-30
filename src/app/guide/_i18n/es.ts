@@ -3656,7 +3656,7 @@ const es: PartialGuideDict = {
         },
       ],
       outro:
-        'Bajo el rol en **Staff & roles** hay tres casillas, para cualquiera por debajo de admin, incluidos los miembros normales. **Can edit board tiles** abre **Edit** en la pestaña Board de cada board, y la biblioteca de tareas. **Can create events** añade **New event**: crean un board y rellenan sus casillas, mientras los ajustes, los equipos y las inscripciones siguen siendo de los admins. **Can write guides** les permite escribir las guías del clan. Los admins ya tienen las tres.',
+        'Bajo el rol en **Staff & roles** hay cuatro casillas, para cualquiera por debajo de admin, incluidos los miembros normales. **Can edit board tiles** abre **Edit** en la pestaña Board de cada board, y la biblioteca de tareas. **Can create events** añade **New event**: crean un board y rellenan sus casillas, mientras los ajustes, los equipos y las inscripciones siguen siendo de los admins. **Can change event settings** abre los ajustes de cada evento: su aspecto, fechas, inscripciones, equipos, reglas y chat. Las tarifas, premios, co-hosts, staff, el tipo de evento y terminarlo o borrarlo siguen siendo de los admins. **Can write guides** les permite escribir las guías del clan. Los admins ya tienen las cuatro.',
     },
 
     assign: {
@@ -3708,13 +3708,14 @@ const es: PartialGuideDict = {
     table: {
       title: 'Quién puede hacer qué',
       intro:
-        'Hasta dónde llega cada rol en la zona de administración. «Si está marcada» se refiere a la casilla **Can edit board tiles**, **Can create events** o **Can write guides** de Staff & roles.',
+        'Hasta dónde llega cada rol en la zona de administración. «Si está marcada» se refiere a la casilla **Can edit board tiles**, **Can create events**, **Can change event settings** o **Can write guides** de Staff & roles.',
       areaLabel: 'Sección',
       columns: ['Propietario', 'Admin', 'Tesorero', 'Moderador', 'Miembro'],
       rows: [
         { area: 'Panel principal', cells: ['Sí', 'Sí', 'Sí', 'Sí', 'No'] },
         { area: 'Crear un evento nuevo', cells: ['Sí', 'Sí', 'Si está marcada', 'Si está marcada', 'Si está marcada'] },
         { area: 'Eventos: editar, equipos, inscripciones, lanzamiento', cells: ['Sí', 'Sí', 'No', 'No', 'No'] },
+        { area: 'Ajustes del evento: aspecto, fechas, inscripciones, equipos, reglas, chat', cells: ['Sí', 'Sí', 'Si está marcada', 'Si está marcada', 'Si está marcada'] },
         { area: 'Casillas de los tableros y Task library', cells: ['Sí', 'Sí', 'Si está marcada', 'Si está marcada', 'Si está marcada'] },
         { area: 'Pruebas por revisar', cells: ['Sí', 'Sí', 'Sí', 'Sí', 'No'] },
         { area: 'Competiciones semanales', cells: ['Sí', 'Sí', 'Sí', 'Sí', 'No'] },
@@ -3751,6 +3752,10 @@ const es: PartialGuideDict = {
         {
           term: 'Editor del tablero',
           body: 'monta y edita las casillas de ese tablero. Se da en **Settings** → **Staff** → **Board staff** del evento, o con **Boards…** en las acciones de una persona en Staff & roles. Un miembro con este cargo solo ve sus tableros en la zona de administración.',
+        },
+        {
+          term: 'Editor de ajustes',
+          body: 'cambia el aspecto, las fechas, las inscripciones, los equipos, las reglas y el chat de ese evento, y nada de su dinero, co-hosts o staff. Se da en el mismo sitio, sola o junto a **Board editor**.',
         },
         {
           term: 'Tesorero del tablero',

@@ -16,7 +16,7 @@ import { useSettingsTab } from './SettingsTabs';
  * the page; arrows move, Enter opens, Esc closes. Opening a result goes to its tab and brings the
  * setting into view with a brief ring, so "where did it go" has an answer you can see.
  */
-export default function SettingsNav({ eventId, kind, tabs, boardParts = [] }: { eventId: number; kind: SettingsKind; tabs: TabInfo[]; boardParts?: BoardRulesPartInfo[] }) {
+export default function SettingsNav({ eventId, kind, tabs, boardParts = [], holder = false }: { eventId: number; kind: SettingsKind; tabs: TabInfo[]; boardParts?: BoardRulesPartInfo[]; /** May change settings, is no admin (eventSettingsTabs holderTabsFor). */ holder?: boolean }) {
   const router = useRouter();
   const pathname = useClanRelativePath();
   const [q, setQ] = useState('');
@@ -24,7 +24,7 @@ export default function SettingsNav({ eventId, kind, tabs, boardParts = [] }: { 
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const sideInput = useRef<HTMLInputElement>(null);
-  const hits = useMemo(() => searchSettings(q, eventId, kind), [q, eventId, kind]);
+  const hits = useMemo(() => searchSettings(q, eventId, kind, undefined, holder), [q, eventId, kind, holder]);
 
   // `/` from anywhere that isn't already a text field.
   useEffect(() => {

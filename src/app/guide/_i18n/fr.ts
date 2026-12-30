@@ -3657,7 +3657,7 @@ const fr: PartialGuideDict = {
         },
       ],
       outro:
-        'Trois cases se trouvent sous le rôle dans **Staff & roles**, pour tous ceux en dessous d’admin, y compris les membres ordinaires. **Can edit board tiles** ouvre **Edit** dans l’onglet Board de chaque board, ainsi que la bibliothèque de tâches. **Can create events** ajoute **New event** : ils créent un board et remplissent ses cases, tandis que les réglages, les équipes et les inscriptions restent aux admins. **Can write guides** leur permet d’écrire les guides du clan. Les admins ont déjà les trois.',
+        'Quatre cases se trouvent sous le rôle dans **Staff & roles**, pour tous ceux en dessous d’admin, y compris les membres ordinaires. **Can edit board tiles** ouvre **Edit** dans l’onglet Board de chaque board, ainsi que la bibliothèque de tâches. **Can create events** ajoute **New event** : ils créent un board et remplissent ses cases, tandis que les réglages, les équipes et les inscriptions restent aux admins. **Can change event settings** ouvre les réglages de chaque événement : son apparence, ses dates, ses inscriptions, ses équipes, ses règles et son chat. Les frais, les prix, les co-hosts, le staff, le type d’événement, ainsi que sa fin ou sa suppression restent aux admins. **Can write guides** leur permet d’écrire les guides du clan. Les admins ont déjà les quatre.',
     },
 
     assign: {
@@ -3709,13 +3709,14 @@ const fr: PartialGuideDict = {
     table: {
       title: 'Qui peut faire quoi',
       intro:
-        'Ce que chaque rôle atteint dans l’administration. « Si coché » désigne la case **Can edit board tiles**, **Can create events** ou **Can write guides** dans Staff & roles.',
+        'Ce que chaque rôle atteint dans l’administration. « Si coché » désigne la case **Can edit board tiles**, **Can create events**, **Can change event settings** ou **Can write guides** dans Staff & roles.',
       areaLabel: 'Domaine',
       columns: ['Propriétaire', 'Admin', 'Trésorier', 'Modérateur', 'Membre'],
       rows: [
         { area: 'Tableau de bord', cells: ['Oui', 'Oui', 'Oui', 'Oui', 'Non'] },
         { area: 'Créer un nouvel événement', cells: ['Oui', 'Oui', 'Si coché', 'Si coché', 'Si coché'] },
         { area: 'Événements : modifier, équipes, inscriptions, lancement', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
+        { area: 'Réglages de l’événement : apparence, dates, inscriptions, équipes, règles, chat', cells: ['Oui', 'Oui', 'Si coché', 'Si coché', 'Si coché'] },
         { area: 'Cases des plateaux et Task library', cells: ['Oui', 'Oui', 'Si coché', 'Si coché', 'Si coché'] },
         { area: 'Preuves à contrôler', cells: ['Oui', 'Oui', 'Oui', 'Oui', 'Non'] },
         { area: 'Compétitions hebdomadaires', cells: ['Oui', 'Oui', 'Oui', 'Oui', 'Non'] },
@@ -3752,6 +3753,10 @@ const fr: PartialGuideDict = {
         {
           term: 'Éditeur de plateau',
           body: 'construit et modifie les cases de ce plateau. Se donne sous **Settings** → **Staff** → **Board staff** de l’événement, ou avec **Boards…** dans les actions d’une personne sur Staff & roles. Un membre qui en a une ne voit que ses plateaux dans l’administration.',
+        },
+        {
+          term: 'Éditeur des réglages',
+          body: 'change l’apparence, les dates, les inscriptions, les équipes, les règles et le chat de cet événement, et rien de son argent, de ses co-hosts ou de son staff. Donné au même endroit, seul ou à côté de **Board editor**.',
         },
         {
           term: 'Trésorier de plateau',

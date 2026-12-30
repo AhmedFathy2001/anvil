@@ -24,6 +24,7 @@ export default function AccountsPanel({
   solo,
   initialFeeMode,
   hasFee,
+  fees = true,
 }: {
   eventId: number;
   initialMax: number;
@@ -35,6 +36,8 @@ export default function AccountsPanel({
   initialFeeMode: SlotMode;
   /** The board charges an entry fee, so the choice matters. */
   hasFee: boolean;
+  /** The viewer may set fees. */
+  fees?: boolean;
 }) {
   const [max, setMax] = useState(initialMax);
   const [slot, setSlot] = useState<SlotMode>(initialSlot);
@@ -117,7 +120,7 @@ export default function AccountsPanel({
             <p className="mt-1.5 text-[12px] text-text-muted">Changes how new teams are made; teams that already exist keep their players.</p>
           </div>
         )}
-        {max !== 1 && (
+        {fees && max !== 1 && (
           <div>
             <div className="mb-1.5 font-medium text-foreground/80">Entry fee for alts</div>
             <div className="grid gap-2 sm:grid-cols-2">

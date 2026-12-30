@@ -67,7 +67,11 @@ export default async function EventTilesPage({
   // Given this board's money but not its tiles, by someone who edits tiles on another board: the
   // layout lets either job in, so the tiles ask for theirs.
   const viewer = await verifyUser();
-  if (viewer?.role === 'editor' && !(await boardJobsOn(viewer, id)).edits) redirect(await clanHref(`/admin/events/${id}/signups`));
+  if (viewer?.role === 'editor') {
+    const jobs = await boardJobsOn(viewer, id);
+    // Their own page here, whichever job it is; never back to this one.
+    if (!jobs.edits) redirect(await clanHref(jobs.money ? `/admin/events/${id}/signups` : jobs.settings ? `/admin/events/${id}/settings` : '/admin/events'));
+  }
 
   // A lab board carries `lab`, so its tiles stay editable while it runs (lib/practiceRules tilesFrozenByStart).
   const editorEvent = await withLabFlag(clientEvent(event));

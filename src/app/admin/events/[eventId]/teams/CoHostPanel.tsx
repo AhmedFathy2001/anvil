@@ -13,6 +13,7 @@ import { clanFetch } from '@/lib/clanFetch';
 import { useDialog } from '@/components/Confirm';
 import type { CohostRow } from '@/lib/coHost';
 import type { EventSettlement } from '@/lib/coHostSettlement';
+import Checkbox from '@/components/Checkbox';
 import Select from '@/components/Select';
 import {
   ACCESS_PRESETS,
@@ -74,6 +75,7 @@ export default function CoHostPanel({
   const [savedCash, setSavedCash] = useState(initialCashPolicy);
   const [cashPolicy, setCashPolicy] = useState(initialCashPolicy);
   const [boardDraft, setBoardDraft] = useState<Record<number, BoardAccess>>({});
+  const [settingsDraft, setSettingsDraft] = useState<Record<number, boolean>>({});
   const [settlement, setSettlement] = useState(initialSettlement);
   // Custom is a choice of its own: picked, its four fields stay whatever they are set to, until a preset is picked.
   const [customOpen, setCustomOpen] = useState<Record<number, boolean>>({});
@@ -87,7 +89,9 @@ export default function CoHostPanel({
   const savedAccess = (c: CohostRow) => parseBoardAccess(c.boardAccess, c.staffCanEditBoard);
   const boardAccess = (c: CohostRow) => boardDraft[c.id] ?? savedAccess(c);
   const changedBoard = cohosts.filter((c) => c.id in boardDraft && !sameAccess(boardDraft[c.id], savedAccess(c)));
-  const dirty = cashPolicy !== savedCash || changedBoard.length > 0 || (teamsDraft !== null && teamsDraft !== clanTeams.on);
+  const maySettings = (c: CohostRow) => settingsDraft[c.id] ?? c.staffCanEditSettings;
+  const changedSettings = cohosts.filter((c) => maySettings(c) !== c.staffCanEditSettings);
+  const dirty = cashPolicy !== savedCash || changedBoard.length > 0 || changedSettings.length > 0 || (teamsDraft !== null && teamsDraft !== clanTeams.on);
 
   async function save(): Promise<boolean> {
     setSaving(true);
@@ -112,7 +116,9 @@ export default function CoHostPanel({
       for (const c of changedBoard) {
         await patch({ cohostId: c.id, boardAccess: boardDraft[c.id] });
       }
+      for (const c of changedSettings) await patch({ cohostId: c.id, staffCanEditSettings: maySettings(c) });
       setBoardDraft({});
+      setSettingsDraft({});
       setTeamsDraft(null);
       setCustomOpen({});
       // The settlement table is computed under the saved policy — re-read it.
@@ -132,6 +138,7 @@ export default function CoHostPanel({
     setCashPolicy(savedCash);
     setTeamsDraft(null);
     setBoardDraft({});
+    setSettingsDraft({});
     setCustomOpen({});
     setError(null);
   }
@@ -285,6 +292,12 @@ export default function CoHostPanel({
                         Their staff means {c.clanName}&rsquo;s moderators and up, and its tile editors. Suggestions wait on your
                         Board, in Edit, until you accept them.
                       </p>
+                      <Checkbox
+                        checked={maySettings(c)}
+                        onChange={(on) => setSettingsDraft((d) => ({ ...d, [c.id]: on }))}
+                        label="Can change event settings"
+                        description={`${c.clanName}’s moderators and up can change the look, dates, sign-ups, teams, rules and chat. Fees, prizes, co-hosts, staff, and ending or deleting the event stay yours.`}
+                      />
                     </div>
                   );
                 })()}

@@ -10,17 +10,21 @@ import { clanGrant, hasClanPresence } from '@/lib/clanGrants';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { personOf } from '@/lib/roster';
 import { getPeopleWithCharacters } from '@/lib/identity';
-import { grantEventEditor, revokeEventEditor, type BoardRole } from '@/lib/eventEditors';
+import { grantEventEditor, isBoardRole, revokeEventEditor, type BoardRole } from '@/lib/eventEditors';
 import { STAFF_HIDE_GRANT_ERROR, editorGrantBlocked } from '@/lib/raceHideAheadDb';
 import { openStaffInvites } from '@/lib/eventStaffInvites';
 import { refusePractice } from '@/lib/practiceGuard';
 
 // Board-scoped staff grants for one event. Admin-only — this hands out authoring or money access.
 // GET   → current grants (with their job) + assignable users
-// POST  { userId, role? }   → grant 'editor' (tiles) or 'treasurer' (fees + payouts) on this board;
+// POST  { userId, role? }   → grant 'editor' (tiles), 'treasurer' (fees + payouts) or 'settings'
+//                             (lib/eventSettingsAccess) on this board;
 //                             auto-provisions login access for a plain member
 // DELETE ?userId=&role=     → revoke one job (or, with no role, every grant this person has here);
 //                             auto-demotes a scoped grantee with nothing left back to member
+
+const GRANTED: Record<BoardRole, string> = { editor: 'editor_granted', treasurer: 'board_treasurer_granted', settings: 'board_settings_granted' };
+const REVOKED: Record<BoardRole, string> = { editor: 'editor_revoked', treasurer: 'board_treasurer_revoked', settings: 'board_settings_revoked' };
 
 async function loadEvent(eventId: number) {
   // clan-scope: global -- a helper called only from handlers that have already run the event guard above.
@@ -106,10 +110,10 @@ export async function POST(
   if (typeof userId !== 'number' || !Number.isInteger(userId)) {
     return NextResponse.json({ error: 'userId (number) is required' }, { status: 400 });
   }
-  if (role !== undefined && role !== 'editor' && role !== 'treasurer') {
-    return NextResponse.json({ error: "role must be 'editor' or 'treasurer'" }, { status: 400 });
+  if (role !== undefined && !isBoardRole(role)) {
+    return NextResponse.json({ error: "role must be 'editor', 'treasurer' or 'settings'" }, { status: 400 });
   }
-  const boardRole: BoardRole = role === 'treasurer' ? 'treasurer' : 'editor';
+  const boardRole: BoardRole = role ?? 'editor';
   // Only someone this clan can see — the same rule as every other grant on the People pages.
   if (!(await hasClanPresence((await requireClan()).id, userId))) {
     return NextResponse.json({ error: 'That person isn’t in this clan.' }, { status: 404 });
@@ -138,7 +142,7 @@ export async function POST(
 
   db.insert(clanAuditLog)
     .values({
-      eventType: boardRole === 'treasurer' ? 'board_treasurer_granted' : 'editor_granted',
+      eventType: GRANTED[boardRole],
       clanId: scoped.clanId,
       newValue: JSON.stringify({ userId, eventId: eId, role: boardRole }),
       actorUserId: session.userId > 0 ? session.userId : null,
@@ -174,10 +178,10 @@ export async function DELETE(
     return NextResponse.json({ error: 'userId query param is required' }, { status: 400 });
   }
   const roleParam = params_.get('role');
-  if (roleParam !== null && roleParam !== 'editor' && roleParam !== 'treasurer') {
-    return NextResponse.json({ error: "role must be 'editor' or 'treasurer'" }, { status: 400 });
+  if (roleParam !== null && !isBoardRole(roleParam)) {
+    return NextResponse.json({ error: "role must be 'editor', 'treasurer' or 'settings'" }, { status: 400 });
   }
-  const boardRole = (roleParam ?? undefined) as BoardRole | undefined;
+  const boardRole: BoardRole | undefined = roleParam ?? undefined;
   // Only touch a grant that actually exists so the audit log stays truthful.
   const existing = await db.query.eventEditors.findFirst({
     where: boardRole
@@ -190,7 +194,7 @@ export async function DELETE(
     return NextResponse.json({ error: 'You cannot modify someone at or above your own role' }, { status: 403 });
   }
 
-  if (boardRole !== 'treasurer' && (await editorGrantBlocked([eId], session))) {
+  if ((!boardRole || boardRole === 'editor') && (await editorGrantBlocked([eId], session))) {
     return NextResponse.json({ error: STAFF_HIDE_GRANT_ERROR }, { status: 403 });
   }
 
@@ -198,7 +202,7 @@ export async function DELETE(
 
   db.insert(clanAuditLog)
     .values({
-      eventType: boardRole === 'treasurer' ? 'board_treasurer_revoked' : 'editor_revoked',
+      eventType: REVOKED[boardRole ?? 'editor'],
       clanId: scoped.clanId,
       oldValue: JSON.stringify({ userId, eventId: eId, role: boardRole ?? 'all' }),
       actorUserId: session.userId > 0 ? session.userId : null,

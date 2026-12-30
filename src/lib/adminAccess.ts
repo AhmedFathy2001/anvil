@@ -35,6 +35,11 @@ function isMoneyTab(sub: string): boolean {
   return ['/signups', '/payouts'].some((t) => sub === t || sub.startsWith(`${t}/`));
 }
 
+/** An event's Settings page (the old addresses under it forward to it). */
+function isSettingsTab(sub: string): boolean {
+  return sub === '/settings' || sub.startsWith('/settings/');
+}
+
 /** A competition's own workspace: Overview, Participants, Baselines, Format, Settings. */
 function isCompetitionPath(pathname: string): boolean {
   return /^\/admin\/events\/weekly(\/|$)/.test(pathname);
@@ -55,7 +60,7 @@ const MONEY_PATHS = ['/admin/money', '/admin/fees', '/admin/coffer'];
 export function adminLanding(access: AdminAccess): string {
   if (isBoardTreasurer(access)) return '/admin/events';
   if (atLeast(access.role, 'moderator')) return '/admin/dashboard';
-  if (!access.canEditTiles && access.canEditGuides) return '/admin/guides';
+  if (!access.canEditTiles && !holdsSettings(access) && access.canEditGuides) return '/admin/guides';
   return '/admin/events';
 }
 
@@ -74,6 +79,15 @@ export interface AdminAccess {
    * open for it; the event layout and the pages check WHICH board (lib/auth verifyEventTreasurer).
    */
   boardMoney?: boolean;
+  /**
+   * May change events' settings: 'all', 'assigned' (the ones they were named on or co-host) or 'none'.
+   * Opens the events list and an event's Settings; WHICH event is lib/auth verifyEventSettings.
+   */
+  settingsScope?: string;
+}
+
+function holdsSettings(access: AdminAccess): boolean {
+  return access.settingsScope === 'all' || access.settingsScope === 'assigned';
 }
 
 /** Surfaces a moderator-tier grant reaches. Admins reach everything, so this is not consulted. */
@@ -149,8 +163,15 @@ export function redirectFor(pathname: string, access: AdminAccess | null): strin
   const guides = access.canEditGuides === true;
   if (guides && pathname.startsWith('/admin/guides')) return null;
 
+  // Event settings, beside whatever else they hold: the list, and an event's Settings page. Its other
+  // pages stay what the rest of their grant opens, or lead here when it opens none of them.
+  const settings = holdsSettings(access);
+  const eventPage = eventSubPage(pathname);
+  if (settings && (pathname === '/admin/events' || (eventPage && isSettingsTab(eventPage.sub)))) return null;
+  const toSettings = settings && !authoring && eventPage ? `/admin/events/${eventPage.id}/settings` : null;
+
   // Nothing at all: not staff, and no authoring capability either.
-  if (rankOf(access.role) < rankOf('moderator') && !authoring) return guides ? '/admin/guides' : '/';
+  if (rankOf(access.role) < rankOf('moderator') && !authoring) return toSettings ?? (settings ? '/admin/events' : guides ? '/admin/guides' : '/');
 
   // A board's money goes with the grant, not the role: an editor or a moderator who also collects for
   // a board reaches its Sign-ups and Prizes like a board treasurer does.
@@ -185,7 +206,7 @@ export function redirectFor(pathname: string, access: AdminAccess | null): strin
 
   // Moderator tier (moderator, treasurer): the moderator surfaces, plus authoring if granted.
   const permitted = MODERATOR_PATHS.some((p) => pathname.startsWith(p)) || (authoring && isAuthoringPath(pathname));
-  if (!permitted) return '/admin/dashboard';
+  if (!permitted) return toSettings ?? '/admin/dashboard';
   // Money is the treasurer's, not the tier's: a moderator is sent home rather than shown a page they
   // cannot act on.
   if (MONEY_PATHS.some((p) => pathname.startsWith(p)) && access.role !== 'treasurer') return '/admin/dashboard';

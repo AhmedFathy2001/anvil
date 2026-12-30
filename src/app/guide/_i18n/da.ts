@@ -3664,7 +3664,7 @@ const da: PartialGuideDict = {
         },
       ],
       outro:
-        'Under rollen på Staff & roles står tre felter for alle under admin, også almindelige medlemmer. **Can edit board tiles** åbner **Edit** på fanen Board for hvert board og Task library. **Can create events** tilføjer **New event**: de starter et board og udfylder felterne, mens indstillinger, hold og tilmeldinger bliver hos admins. **Can write guides** lader dem skrive klanens guides. Admins har alle tre allerede.',
+        'Under rollen på Staff & roles står fire felter for alle under admin, også almindelige medlemmer. **Can edit board tiles** åbner **Edit** på fanen Board for hvert board og Task library. **Can create events** tilføjer **New event**: de starter et board og udfylder felterne, mens indstillinger, hold og tilmeldinger bliver hos admins. **Can change event settings** åbner hvert events Settings: dets look, datoer, tilmeldinger, hold, regler og chat. Gebyrer, præmier, co-hosts, staff, eventtypen samt at afslutte eller slette det bliver hos admins. **Can write guides** lader dem skrive klanens guides. Admins har alle fire allerede.',
     },
 
     assign: {
@@ -3716,13 +3716,14 @@ const da: PartialGuideDict = {
     table: {
       title: 'Hvem kan hvad',
       intro:
-        'Hvad hver rolle når i adminområdet. “Hvis valgt” betyder feltet **Can edit board tiles**, **Can create events** eller **Can write guides** under Staff & roles.',
+        'Hvad hver rolle når i adminområdet. “Hvis valgt” betyder feltet **Can edit board tiles**, **Can create events**, **Can change event settings** eller **Can write guides** under Staff & roles.',
       areaLabel: 'Område',
       columns: ['Ejer', 'Admin', 'Kasserer', 'Moderator', 'Medlem'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
         { area: 'Oprette et nyt event', cells: ['Ja', 'Ja', 'Hvis valgt', 'Hvis valgt', 'Hvis valgt'] },
         { area: 'Events: redigere, hold, tilmeldinger, starte', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
+        { area: 'Eventindstillinger: look, datoer, tilmeldinger, hold, regler, chat', cells: ['Ja', 'Ja', 'Hvis valgt', 'Hvis valgt', 'Hvis valgt'] },
         { area: 'Felter på bræt og Task library', cells: ['Ja', 'Ja', 'Hvis valgt', 'Hvis valgt', 'Hvis valgt'] },
         { area: 'Beviser, der skal tjekkes', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
         { area: 'Ugentlige konkurrencer', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
@@ -3759,6 +3760,10 @@ const da: PartialGuideDict = {
         {
           term: 'Brætredaktør',
           body: 'bygger og redigerer felterne på det bræt. Gives under eventets **Settings** → **Staff** → **Board staff** eller med **Boards…** i en persons handlinger under Staff & roles. Et medlem, der får en, ser kun sine bræt i adminområdet.',
+        },
+        {
+          term: 'Indstillingsredaktør',
+          body: 'ændrer det events look, datoer, tilmeldinger, hold, regler og chat, og intet om dets penge, co-hosts eller staff. Gives på samme sted, alene eller ved siden af **Board editor**.',
         },
         {
           term: 'Brætkasserer',

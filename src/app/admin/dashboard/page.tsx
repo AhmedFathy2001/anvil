@@ -78,6 +78,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
         canEditGuides: session.canEditGuides,
         canCreateEvents: session.canCreateEvents,
         treasurerScope: session.treasurerScope,
+        settingsScope: session.settingsScope,
       }
     : null;
   const canReach = (href: string) => redirectFor(href, access) === null;

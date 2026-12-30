@@ -3,6 +3,7 @@ import type { UserPayload } from '@/lib/auth';
 import type { ClanContext } from '@/lib/clanContext';
 import { resolveClanById } from '@/lib/clanContext';
 import { clanGrant } from '@/lib/clanGrants';
+import { settingsEventIdsForUser } from '@/lib/eventEditors';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import { staffNavFor, type StaffNav } from '@/lib/staffNav';
 import { countLiveTeamInvolvements } from '@/lib/myTeamNav';
@@ -55,6 +56,7 @@ export async function railAwayFor(
     canEditTiles: grant?.canEditTiles === true,
     canEditGuides: grant?.canEditGuides === true,
     canCreateEvents: grant?.canCreateEvents === true,
+    settingsScope: grant?.canEditSettings ? 'all' : (await settingsEventIdsForUser(session.userId, clan.id)).length > 0 ? 'assigned' : 'none',
     isOwner: grant?.isOwner === true,
     actingAs: null,
   };

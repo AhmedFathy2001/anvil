@@ -3654,7 +3654,7 @@ const de: PartialGuideDict = {
         },
       ],
       outro:
-        'Unter der Rolle auf **Staff & roles** stehen drei Kästchen, für alle unter Admin, auch einfache Mitglieder. **Can edit board tiles** öffnet **Edit** im Tab Board jedes Boards und die Aufgabenbibliothek. **Can create events** ergänzt **New event**: Sie legen ein Board an und füllen seine Felder, Einstellungen, Teams und Anmeldungen bleiben bei den Admins. **Can write guides** erlaubt ihnen, die Anleitungen des Clans zu schreiben. Admins haben alle drei schon.',
+        'Unter der Rolle auf **Staff & roles** stehen vier Kästchen, für alle unter Admin, auch einfache Mitglieder. **Can edit board tiles** öffnet **Edit** im Tab Board jedes Boards und die Aufgabenbibliothek. **Can create events** ergänzt **New event**: Sie legen ein Board an und füllen seine Felder, Einstellungen, Teams und Anmeldungen bleiben bei den Admins. **Can change event settings** öffnet die Einstellungen jedes Events: Aussehen, Termine, Anmeldungen, Teams, Regeln und Chat. Gebühren, Preise, Co-Hosts, Staff, die Art des Events sowie Beenden oder Löschen bleiben bei den Admins. **Can write guides** erlaubt ihnen, die Anleitungen des Clans zu schreiben. Admins haben alle vier schon.',
     },
 
     assign: {
@@ -3706,13 +3706,14 @@ const de: PartialGuideDict = {
     table: {
       title: 'Wer was darf',
       intro:
-        'Was jede Rolle im Adminbereich erreicht. „Wenn angehakt“ meint das Kästchen **Can edit board tiles**, **Can create events** oder **Can write guides** unter Staff & roles.',
+        'Was jede Rolle im Adminbereich erreicht. „Wenn angehakt“ meint das Kästchen **Can edit board tiles**, **Can create events**, **Can change event settings** oder **Can write guides** unter Staff & roles.',
       areaLabel: 'Bereich',
       columns: ['Eigentümer', 'Admin', 'Kassenwart', 'Moderator', 'Mitglied'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nein'] },
         { area: 'Ein neues Event anlegen', cells: ['Ja', 'Ja', 'Wenn angehakt', 'Wenn angehakt', 'Wenn angehakt'] },
         { area: 'Events: bearbeiten, Teams, Anmeldungen, starten', cells: ['Ja', 'Ja', 'Nein', 'Nein', 'Nein'] },
+        { area: 'Event-Einstellungen: Aussehen, Termine, Anmeldungen, Teams, Regeln, Chat', cells: ['Ja', 'Ja', 'Wenn angehakt', 'Wenn angehakt', 'Wenn angehakt'] },
         { area: 'Board-Felder und die Task library', cells: ['Ja', 'Ja', 'Wenn angehakt', 'Wenn angehakt', 'Wenn angehakt'] },
         { area: 'Nachweise prüfen', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nein'] },
         { area: 'Wochenwettbewerbe', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nein'] },
@@ -3749,6 +3750,10 @@ const de: PartialGuideDict = {
         {
           term: 'Board-Editor',
           body: 'baut und bearbeitet die Felder dieses Boards. Vergeben unter **Settings** → **Staff** → **Board staff** des Events, oder mit **Boards…** in den Aktionen einer Person unter Staff & roles. Ein Mitglied mit dieser Aufgabe sieht im Adminbereich nur seine Boards.',
+        },
+        {
+          term: 'Settings-Editor',
+          body: 'bearbeitet Aussehen, Termine, Anmeldungen, Teams, Regeln und Chat dieses Events, aber nichts an Geld, Co-Hosts oder Staff. Wird am selben Ort vergeben, allein oder zusammen mit **Board editor**.',
         },
         {
           term: 'Board-Kassenwart',

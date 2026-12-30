@@ -28,10 +28,11 @@ interface User {
   canEditTiles?: boolean;
   canEditGuides?: boolean;
   canCreateEvents?: boolean;
+  canEditSettings?: boolean;
   isOwner: boolean;
   /** Their seat here is a board grant, not a clan role — see lib/identity. */
   boardScoped: 'editor' | 'treasurer' | null;
-  boards: { eventId: number; name: string; role: 'editor' | 'treasurer' }[];
+  boards: { eventId: number; name: string; role: 'editor' | 'treasurer' | 'settings' }[];
   banned: boolean;
   createdAt: string;
   hasDiscord: boolean;
@@ -249,6 +250,11 @@ export default function UsersClient({ currentUserId }: { currentUserId: number |
     return toggleCapability(user, { canCreateEvents }, 'Failed to update event access');
   }
 
+  // Every event's settings, on its own or beside tiles (lib/eventSettingsAccess).
+  async function toggleSettings(user: User, canEditSettings: boolean) {
+    return toggleCapability(user, { canEditSettings }, 'Failed to update settings access');
+  }
+
   // Guide writing is the same shape: a capability any seat can hold, a plain member included.
   async function toggleGuides(user: User, canEditGuides: boolean) {
     return toggleCapability(user, { canEditGuides }, 'Failed to update guide access');
@@ -409,6 +415,7 @@ export default function UsersClient({ currentUserId }: { currentUserId: number |
           Only {user.boardScoped === 'editor' ? 'edits' : 'handles the money on'} the board
           {user.boards.length === 1 ? '' : 's'} above — no clan access. Change boards from Actions.
         </p>
+        <SettingsJobs boards={user.boards} />
         <Select
           value=""
           onChange={(v) => changeRole(user, v as Role)}
@@ -445,12 +452,21 @@ export default function UsersClient({ currentUserId }: { currentUserId: number |
         )}
         {user.role !== 'admin' && (
           <Checkbox
+            checked={user.canEditSettings === true}
+            disabled={savingRoleId === user.id}
+            onChange={(next) => toggleSettings(user, next)}
+            label="Can change event settings"
+          />
+        )}
+        {user.role !== 'admin' && (
+          <Checkbox
             checked={user.canEditGuides === true}
             disabled={savingRoleId === user.id}
             onChange={(next) => toggleGuides(user, next)}
             label="Can write guides"
           />
         )}
+        <SettingsJobs boards={user.boards} />
       </div>
     );
 
@@ -642,5 +658,24 @@ export default function UsersClient({ currentUserId }: { currentUserId: number |
         )}
       </div>
     </div>
+  );
+}
+
+/** The events whose settings they change by name: given on the event itself, so shown here to be found. */
+function SettingsJobs({ boards }: { boards: User['boards'] }) {
+  const mine = boards.filter((b) => b.role === 'settings');
+  if (mine.length === 0) return null;
+  return (
+    <p className="text-[11px] text-text-muted">
+      Changes the settings of{' '}
+      {mine.map((b, i) => (
+        <span key={b.eventId}>
+          {i > 0 && ', '}
+          <ClanLink href={`/admin/events/${b.eventId}/settings`} className="text-foreground/80 hover:text-gold">
+            {b.name}
+          </ClanLink>
+        </span>
+      ))}
+    </p>
   );
 }

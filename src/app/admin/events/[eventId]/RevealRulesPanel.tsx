@@ -28,7 +28,7 @@ import { useDialog } from '@/components/Confirm';
  * one-at-a-time is a sub-choice of the same format. On a bingo the policy IS the mode (Showdown,
  * Lucky draw, Bounty hunt), so switching it means Change Type — which rebuilds the board.
  */
-export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles: Tile[] }) {
+export default function RevealRulesPanel({ event, tiles, canOpenNow = true }: { event: Event; tiles: Tile[]; /** May open tiles by hand (a tile editor's). */ canOpenNow?: boolean }) {
   const router = useRouter();
   const stored = parseEventRules(event.rules);
   const axes = eventAxes(event);
@@ -324,7 +324,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
         {/* Open things by hand. The policy above decides what opens on its own; this is for the
             night you want the next one NOW — or all of them, because something's gone wrong and the
             schedule is no longer the plan. Only on a started board: nothing opens before that. */}
-        {eventStarted && hidden > 0 && stored.revealPolicy !== 'all' && (
+        {canOpenNow && eventStarted && hidden > 0 && stored.revealPolicy !== 'all' && (
           <div className="rounded-lg border border-card-border bg-brown-dark/30 px-3 py-2.5">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs text-text-muted flex-1 min-w-[12rem]">

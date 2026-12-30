@@ -20,6 +20,8 @@ export function eventRailGroups(opts: {
   tilesOnly?: boolean;
   /** A board treasurer: the money tabs and nothing else. */
   moneyOnly?: boolean;
+  /** Someone below admin who may change this event's settings: that page, beside any other job. */
+  settingsJob?: boolean;
   /** What this board calls its entries, lower-case (lib/tileAuthoring). */
   taskNounPlural?: string;
   /** False when the clan has the post-event survey switched off (Admin → Features). */
@@ -29,7 +31,7 @@ export function eventRailGroups(opts: {
   /** For an admin before the start: a practice copy of this board (lib/practice), to watch its tiles count. */
   testBoardHref?: string | null;
 }): SidebarGroup[] {
-  const { eventId, stage, counts, tilesOnly, moneyOnly, taskNounPlural = 'tiles', surveyOn = true, homeSettings, testBoardHref } = opts;
+  const { eventId, stage, counts, tilesOnly, moneyOnly, settingsJob, taskNounPlural = 'tiles', surveyOn = true, homeSettings, testBoardHref } = opts;
   const base = `/admin/events/${eventId}`;
 
   const tiles = {
@@ -96,7 +98,7 @@ export function eventRailGroups(opts: {
     items: [
       { href: '/admin/events', label: 'All events', icon: '↩' },
       { href: `/events/${eventId}`, label: 'Player view', icon: '↗' },
-      ...(testBoardHref && !tilesOnly && !moneyOnly ? [{ href: testBoardHref, label: 'Test this board', icon: '⚑' }] : []),
+      ...(testBoardHref && !tilesOnly && !moneyOnly && !settingsJob ? [{ href: testBoardHref, label: 'Test this board', icon: '⚑' }] : []),
       ...(homeSettings ? [{ ...homeSettings, icon: '⚙' }] : []),
     ],
   };
@@ -105,8 +107,8 @@ export function eventRailGroups(opts: {
   // Someone granted this board's money runs two lists: who owes an entry fee, and who is owed a
   // prize. Everything else on the rail is a surface they can't act on anyway.
   // Both flags: one person given both board jobs, so both lists.
-  if (tilesOnly || moneyOnly) {
-    return [{ label: 'This board', items: [...(tilesOnly ? [tiles] : []), ...(moneyOnly ? [signups, payouts] : [])] }, elsewhere];
+  if (tilesOnly || moneyOnly || settingsJob) {
+    return [{ label: 'This board', items: [...(tilesOnly ? [tiles] : []), ...(moneyOnly ? [signups, payouts] : []), ...(settingsJob ? [settings] : [])] }, elsewhere];
   }
 
   const withoutOff = (groups: SidebarGroup[]): SidebarGroup[] =>

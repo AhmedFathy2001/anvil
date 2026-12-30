@@ -1,10 +1,10 @@
 import { verifyUser, type UserPayload } from '@/lib/auth';
 import type { ScopedEvent } from '@/lib/eventScope';
 import type { SidebarItem } from '@/lib/railTypes';
-import { redirectFor } from '@/lib/adminAccess';
+import { redirectFor, type AdminAccess } from '@/lib/adminAccess';
 import { atLeast } from '@/lib/clanRoles';
 import { currentClan } from '@/lib/clanContext';
-import { isEventEditor, isEventTreasurer } from '@/lib/eventEditors';
+import { isEventEditor, isEventTreasurer, settingsEventIdsForUser } from '@/lib/eventEditors';
 import { eventRailGroups } from '@/lib/eventRail';
 import { eventStage } from '@/lib/eventStage';
 import { getStageCounts } from '@/lib/eventStageCounts';
@@ -97,7 +97,7 @@ export async function boardModesForSession(event: ScopedEvent): Promise<BoardMod
  * staff with neither job on it.
  */
 async function accessOnEvent(session: UserPayload, eventId: number): Promise<Access | null> {
-  const access: Access = {
+  const access: AdminAccess = {
     role: session.role,
     canEditTiles: session.canEditTiles,
     editorScope: session.editorScope,
@@ -105,24 +105,30 @@ async function accessOnEvent(session: UserPayload, eventId: number): Promise<Acc
     canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
   };
-  const { edits, money } = await boardJobsOn(session, eventId);
+  const { edits, money, settings } = await boardJobsOn(session, eventId);
+  access.settingsScope = settings ? 'all' : 'none';
+  // Their one job here is its settings: no role that would offer the tiles or the money.
+  const settingsOnly: Access | null = settings ? { ...access, role: 'member', canEditTiles: false } : null;
   if (session.role === 'editor' && session.editorScope === 'assigned') {
     if (edits) return { ...access, boardMoney: money };
-    return money ? { ...access, role: 'treasurer', treasurerScope: 'assigned', canEditTiles: false } : null;
+    return money ? { ...access, role: 'treasurer', treasurerScope: 'assigned', canEditTiles: false } : settingsOnly;
   }
-  if (session.role === 'treasurer' && session.treasurerScope === 'assigned') return money ? access : null;
+  if (session.role === 'treasurer' && session.treasurerScope === 'assigned') return money ? access : settingsOnly;
   return { ...access, boardMoney: money };
 }
 
-/** Which of the two board jobs this person does on this board. Unscoped staff keep their own reach. */
-export async function boardJobsOn(session: UserPayload, eventId: number): Promise<{ edits: boolean; money: boolean }> {
+/** Which board jobs this person does on this board: its tiles, its money, its settings. Unscoped staff keep their own reach. */
+export async function boardJobsOn(session: UserPayload, eventId: number): Promise<{ edits: boolean; money: boolean; settings: boolean }> {
   const scopedEditor = session.role === 'editor' && session.editorScope === 'assigned';
   const boardTreasurer = session.role === 'treasurer' && session.treasurerScope === 'assigned';
-  const [edits, money] = await Promise.all([
+  const [edits, money, settings] = await Promise.all([
     scopedEditor ? isEventEditor(session.userId, eventId) : session.canEditTiles,
     session.boardMoney || boardTreasurer ? isEventTreasurer(session.userId, eventId) : false,
+    session.settingsScope === 'assigned'
+      ? currentClan().then(async (clan) => !!clan && (await settingsEventIdsForUser(session.userId, clan.id)).includes(eventId))
+      : session.settingsScope === 'all',
   ]);
-  return { edits, money };
+  return { edits, money, settings };
 }
 
 export async function eventStaffTabs(event: ScopedEvent, session: UserPayload | null): Promise<EventStaffTabs | null> {
@@ -133,7 +139,7 @@ export async function eventStaffTabs(event: ScopedEvent, session: UserPayload | 
   const access = await accessOnEvent(session, event.id);
   if (!access) return null;
   const base = `/admin/events/${event.id}`;
-  if (redirectFor(base, access) !== null && redirectFor(`${base}/tiles`, access) !== null && redirectFor(`${base}/signups`, access) !== null) {
+  if (redirectFor(base, access) !== null && redirectFor(`${base}/tiles`, access) !== null && redirectFor(`${base}/signups`, access) !== null && redirectFor(`${base}/settings`, access) !== null) {
     return null;
   }
 
@@ -148,8 +154,9 @@ export async function eventStaffTabs(event: ScopedEvent, session: UserPayload | 
     eventId: event.id,
     stage: eventStage(event),
     counts,
-    tilesOnly: isEditor,
+    tilesOnly: isEditor || (!isAdmin && access.canEditTiles),
     moneyOnly: isBoardTreasurer,
+    settingsJob: !isAdmin && access.settingsScope === 'all',
     taskNounPlural: authoringModel(event).nounPlural,
     surveyOn: features.on('survey'),
     homeSettings:

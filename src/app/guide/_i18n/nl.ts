@@ -3655,7 +3655,7 @@ const nl: PartialGuideDict = {
         },
       ],
       outro:
-        'Onder de rol op **Staff & roles** staan drie vakjes, voor iedereen onder admin, ook gewone leden. **Can edit board tiles** opent **Edit** op het Board-tabblad van elk board, en de taakbibliotheek. **Can create events** voegt **New event** toe: ze maken een board en vullen de vakjes, terwijl instellingen, teams en inschrijvingen bij de admins blijven. **Can write guides** laat ze de gidsen van de clan schrijven. Admins hebben ze alle drie al.',
+        'Onder de rol op **Staff & roles** staan vier vakjes, voor iedereen onder admin, ook gewone leden. **Can edit board tiles** opent **Edit** op het Board-tabblad van elk board, en de taakbibliotheek. **Can create events** voegt **New event** toe: ze maken een board en vullen de vakjes, terwijl instellingen, teams en inschrijvingen bij de admins blijven. **Can change event settings** opent de instellingen van elk event: uitstraling, data, inschrijvingen, teams, regels en chat. Kosten, prijzen, co-hosts, staf, het soort event, en het beëindigen of verwijderen ervan blijven bij de admins. **Can write guides** laat ze de gidsen van de clan schrijven. Admins hebben ze alle vier al.',
     },
 
     assign: {
@@ -3707,13 +3707,14 @@ const nl: PartialGuideDict = {
     table: {
       title: 'Wie mag wat',
       intro:
-        'Waar elke rol bij kan in de adminomgeving. “Indien aangevinkt” betekent het vakje **Can edit board tiles**, **Can create events** of **Can write guides** op Staff & roles.',
+        'Waar elke rol bij kan in de adminomgeving. “Indien aangevinkt” betekent het vakje **Can edit board tiles**, **Can create events**, **Can change event settings** of **Can write guides** op Staff & roles.',
       areaLabel: 'Onderdeel',
       columns: ['Eigenaar', 'Admin', 'Penningmeester', 'Moderator', 'Lid'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nee'] },
         { area: 'Een nieuw event aanmaken', cells: ['Ja', 'Ja', 'Indien aangevinkt', 'Indien aangevinkt', 'Indien aangevinkt'] },
         { area: 'Events: bewerken, teams, inschrijvingen, starten', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
+        { area: 'Eventinstellingen: uitstraling, data, inschrijvingen, teams, regels, chat', cells: ['Ja', 'Ja', 'Indien aangevinkt', 'Indien aangevinkt', 'Indien aangevinkt'] },
         { area: 'Bordvakjes en de Task library', cells: ['Ja', 'Ja', 'Indien aangevinkt', 'Indien aangevinkt', 'Indien aangevinkt'] },
         { area: 'Bewijs om te controleren', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nee'] },
         { area: 'Weekcompetities', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nee'] },
@@ -3750,6 +3751,10 @@ const nl: PartialGuideDict = {
         {
           term: 'Bordredacteur',
           body: 'bouwt en bewerkt de vakjes van dat bord. Gegeven onder **Settings** → **Staff** → **Board staff** van het event, of met **Boards…** in de acties van een persoon op Staff & roles. Een lid met deze taak ziet in de adminomgeving alleen zijn eigen borden.',
+        },
+        {
+          term: 'Instellingenredacteur',
+          body: 'bewerkt de uitstraling, data, inschrijvingen, teams, regels en chat van dat event, en niets over het geld, de co-hosts of de staf. Wordt op dezelfde plek gegeven, alleen of naast **Board editor**.',
         },
         {
           term: 'Bordpenningmeester',

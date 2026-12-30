@@ -3645,7 +3645,7 @@ const ja: PartialGuideDict = {
         },
       ],
       outro:
-        'Staff & roles の役職の下には、管理者より下の全員（通常のメンバーを含む）向けの3つのボックスがあります。**Can edit board tiles** は、すべてのボードの Board タブの **Edit** と、Task library を開けるようにします。**Can create events** は **New event** を追加します。ボードを作ってマスを埋められますが、設定、チーム、参加登録は管理者の担当のままです。**Can write guides** は、クランのガイドを書けるようにします。管理者はすでに3つとも持っています。',
+        'Staff & roles の役職の下には、管理者より下の全員（通常のメンバーを含む）向けの4つのボックスがあります。**Can edit board tiles** は、すべてのボードの Board タブの **Edit** と、Task library を開けるようにします。**Can create events** は **New event** を追加します。ボードを作ってマスを埋められますが、設定、チーム、参加登録は管理者の担当のままです。**Can change event settings** は、各イベントの設定（見た目、日程、参加登録、チーム、ルール、チャット）を変更できるようにします。参加費、賞品、共同ホスト、スタッフ、イベントの種類、終了や削除は管理者の担当のままです。**Can write guides** は、クランのガイドを書けるようにします。管理者はすでに4つとも持っています。',
     },
 
     assign: {
@@ -3697,13 +3697,14 @@ const ja: PartialGuideDict = {
     table: {
       title: '誰が何をできるか',
       intro:
-        '管理画面で各役割が触れる範囲です。「チェック時」は Staff & roles の **Can edit board tiles**、**Can create events** または **Can write guides** のチェックボックスのことです。',
+        '管理画面で各役割が触れる範囲です。「チェック時」は Staff & roles の **Can edit board tiles**、**Can create events**、**Can change event settings** または **Can write guides** のチェックボックスのことです。',
       areaLabel: '範囲',
       columns: ['オーナー', '管理者', '会計担当', 'モデレーター', 'メンバー'],
       rows: [
         { area: 'ダッシュボード', cells: ['可', '可', '可', '可', '不可'] },
         { area: '新しいイベントの作成', cells: ['可', '可', 'チェック時', 'チェック時', 'チェック時'] },
         { area: 'イベント：編集、チーム、参加登録、開始', cells: ['可', '可', '不可', '不可', '不可'] },
+        { area: 'イベント設定：見た目、日程、参加登録、チーム、ルール、チャット', cells: ['可', '可', 'チェック時', 'チェック時', 'チェック時'] },
         { area: 'ボードのマスと Task library', cells: ['可', '可', 'チェック時', 'チェック時', 'チェック時'] },
         { area: '確認待ちの証跡', cells: ['可', '可', '可', '可', '不可'] },
         { area: '週間コンペ', cells: ['可', '可', '可', '可', '不可'] },
@@ -3740,6 +3741,10 @@ const ja: PartialGuideDict = {
         {
           term: 'ボード編集者',
           body: 'そのボードのマスを作り、編集します。イベントの **Settings** → **Staff** → **Board staff** で渡すか、Staff & roles でその人の操作にある **Boards…** から渡します。これを渡されたメンバーには、管理画面で自分のボードだけが見えます。',
+        },
+        {
+          term: '設定編集者',
+          body: 'そのイベントの見た目、日程、参加登録、チーム、ルール、チャットを編集します。お金、共同ホスト、スタッフには触れません。同じ場所で付与され、単独でも **Board editor** と一緒にでも付与できます。',
         },
         {
           term: 'ボードの会計担当',

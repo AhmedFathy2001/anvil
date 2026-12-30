@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { events } from '@/db/schema';
-import { verifyAdminOrModerator } from '@/lib/auth';
+import { verifyAdminOrModerator, verifyEventSettings, verifyEventSettingsSave } from '@/lib/auth';
 import { requireEventForPage } from '@/lib/eventScope';
 import { clanContextById } from '@/lib/discordContext';
 import { en } from '@/lib/discordI18n';
@@ -29,7 +29,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
   const id = Number((await params).eventId);
-  if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  if (!(await verifyAdminOrModerator()) && !(await verifyEventSettings(id))) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   const row = await requireEventForPage(id);
   // What players see when the box is blank: the clan's house rules, shown as the placeholder.
   const [fallback, facts, host] = await Promise.all([
@@ -54,7 +54,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
   const id = Number((await params).eventId);
-  if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  if (!(await verifyAdminOrModerator()) && !(await verifyEventSettingsSave(id))) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   const event = await requireEventForPage(id);
 
   const body = (await request.json().catch(() => null)) as {

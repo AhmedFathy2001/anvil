@@ -6,7 +6,7 @@ import { clanEvents, events, teams, weeklyCompetitions, weeklyParticipants } fro
 import { and, count, desc, eq, isNull } from 'drizzle-orm';
 import { currentOccurrence, pastOccurrences } from '@/lib/clanEventTimes';
 import { verifyUser } from '@/lib/auth';
-import { assignedEventIdsForUser, cohostBoardEventIds } from '@/lib/eventEditors';
+import { assignedEventIdsForUser, cohostBoardEventIds, settingsEventIdsForUser } from '@/lib/eventEditors';
 import CohostInvites from '@/components/CohostInvites';
 import { coHostedBoardLinks, pendingCoHostInvites } from '@/lib/coHost';
 import { eventTileCount } from '@/lib/utils';
@@ -35,17 +35,22 @@ export default async function AdminEventsPage() {
   const isScopedEditor = session?.role === 'editor' && session.editorScope === 'assigned';
   // A board treasurer is scoped the same way, by their treasurer grants rather than editor ones.
   const isBoardTreasurer = session?.role === 'treasurer' && session.treasurerScope === 'assigned';
-  const scoped = isScopedEditor || isBoardTreasurer;
+  // Event settings with no tier and no tiles: those events, and never the weeks or masses.
+  const isSettingsOnly = !!session && !session.canEditTiles && !atLeast(session.role, 'moderator');
+  const scoped = isScopedEditor || isBoardTreasurer || isSettingsOnly;
+  // Everybody with a say over every event sees them all; anyone else, the ones they hold a job on.
+  const everyEvent = session?.settingsScope === 'all' || (!scoped && session?.canEditTiles === true);
   // THIS CLAN'S boards and weeks. Both reads were unscoped, so the events list — the main admin
   // screen — showed every clan on the deployment their neighbours' events, names and dates included.
   const clan = await requireClan();
 
   // A scoped editor's boards here: their explicit grants, plus any board a co-host clan they staff
   // was let onto (lib/eventEditors.cohostBoardEventIds) — which holds no grant row to find.
-  const assignedIds = scoped
+  const assignedIds = !everyEvent
     ? new Set([
         // Either board job: someone may edit one board and collect for another.
         ...(await assignedEventIdsForUser(session!.userId)),
+        ...(session!.settingsScope === 'assigned' ? await settingsEventIdsForUser(session!.userId, clan.id) : []),
         ...(isScopedEditor ? await cohostBoardEventIds(session!.userId, { hostClanId: clan.id }) : []),
       ])
     : null;
@@ -244,6 +249,7 @@ export default async function AdminEventsPage() {
       past={past}
       canManage={canManage}
       canCreate={session?.canCreateEvents === true}
+      boardPage={session?.canEditTiles ? 'tiles' : 'settings'}
       summaries={Object.fromEntries(summaries)}
       setup={Object.fromEntries(setup)}
       pastResults={Object.fromEntries(pastResults)}

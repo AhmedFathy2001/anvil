@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { clanAuditLog } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
+import { isBoardRole } from '@/lib/eventEditors';
 import { eventForRequest } from '@/lib/eventScope';
 import { createStaffInvite, openStaffInvites, revokeStaffInvite } from '@/lib/eventStaffInvites';
 import { refusePractice } from '@/lib/practiceGuard';
@@ -37,19 +38,20 @@ export async function POST(request: Request, { params }: Ctx) {
   const { session, event } = ctx;
 
   const body = (await request.json().catch(() => null)) as { role?: unknown } | null;
-  if (body?.role !== 'editor' && body?.role !== 'treasurer') {
-    return NextResponse.json({ error: "role must be 'editor' or 'treasurer'" }, { status: 400 });
+  const role = body?.role;
+  if (!isBoardRole(role)) {
+    return NextResponse.json({ error: "role must be 'editor', 'treasurer' or 'settings'" }, { status: 400 });
   }
   // "Also hide from event staff" (lib/raceHideAhead): a tile job sees through it, so only the owner hands it out.
-  if (body.role === 'editor' && (await editorGrantBlocked([event.id], session))) {
+  if (role === 'editor' && (await editorGrantBlocked([event.id], session))) {
     return NextResponse.json({ error: STAFF_HIDE_GRANT_ERROR }, { status: 403 });
   }
-  await createStaffInvite(event.id, body.role, session.userId);
+  await createStaffInvite(event.id, role, session.userId);
   db.insert(clanAuditLog)
     .values({
       clanId: event.clanId,
       eventType: 'board_staff_link_made',
-      newValue: JSON.stringify({ eventId: event.id, role: body.role }),
+      newValue: JSON.stringify({ eventId: event.id, role }),
       actorUserId: session.userId,
     })
     .catch(() => {});

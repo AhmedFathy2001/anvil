@@ -25,6 +25,7 @@ export default async function ClanSettingsHeader() {
         canEditGuides: session.canEditGuides,
         canCreateEvents: session.canCreateEvents,
         treasurerScope: session.treasurerScope,
+        settingsScope: session.settingsScope,
       }
     : null;
   const can = (href: string) => redirectFor(href, access) === null;

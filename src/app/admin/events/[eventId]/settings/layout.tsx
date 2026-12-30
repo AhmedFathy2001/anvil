@@ -1,7 +1,9 @@
 import { SettingsTabsProvider } from './SettingsTabs';
+import { verifyUser } from '@/lib/auth';
+import { atLeast } from '@/lib/clanRoles';
 import { requireClan } from '@/lib/clanContext';
 import { requireEventForPage } from '@/lib/eventScope';
-import { boardRulesParts, tabsFor } from '@/lib/eventSettingsTabs';
+import { boardRulesParts, holderTabsFor, tabsFor } from '@/lib/eventSettingsTabs';
 import SettingsNav from './SettingsNav';
 import { settingsKindFor } from './load';
 import { SaveBarProvider } from './SaveBar';
@@ -20,10 +22,13 @@ export default async function EventSettingsLayout({ children, params }: { childr
   const event = await requireEventForPage(id);
   const clan = await requireClan();
   const kind = settingsKindFor(clan, event);
+  // Somebody with the settings and no admin seat gets their own set, all on this page.
+  const holder = !atLeast((await verifyUser())?.role, 'admin');
+  const tabs = holder ? holderTabsFor(kind) : tabsFor(kind);
   return (
     <div data-settings-root className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-10">
-      <SettingsTabsProvider tabs={tabsFor(kind).map((t) => t.key)}>
-        <SettingsNav eventId={id} kind={kind} tabs={tabsFor(kind)} boardParts={boardRulesParts(kind, { race: event.format === 'tilerace', practice: !!event.practice })} />
+      <SettingsTabsProvider tabs={tabs.map((t) => t.key)}>
+        <SettingsNav eventId={id} kind={kind} tabs={tabs} holder={holder} boardParts={holder ? [] : boardRulesParts(kind, { race: event.format === 'tilerace', practice: !!event.practice })} />
         {/* One save bar for every section (SaveBar): panels register their unsaved edits with it. */}
         {/* In the settings' own column: loose in the grid it landed under the section list, squeezed. */}
         <div className="min-w-0">

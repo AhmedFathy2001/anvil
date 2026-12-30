@@ -33,7 +33,7 @@ const draftOf = (s: ChatState): Draft => ({ chatEnabled: s.chatEnabled, staffRea
  * team-chat privacy change (lib/eventChat). Pausing is live moderation: it is done on Moderate
  * (app/events/[eventId]/chat), which the Moderation card links to.
  */
-export default function ChatSettingsPanel({ eventId, creator }: { eventId: number; creator: boolean }) {
+export default function ChatSettingsPanel({ eventId, creator, moderates = true }: { eventId: number; creator: boolean; /** May open the moderation page. */ moderates?: boolean }) {
   const [state, setState] = useState<ChatState | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -165,7 +165,7 @@ export default function ChatSettingsPanel({ eventId, creator }: { eventId: numbe
         </SettingsCard>
       </div>
 
-      <div id="chat-moderation" className="scroll-mt-28 rounded-xl">
+      {moderates && <div id="chat-moderation" className="scroll-mt-28 rounded-xl">
         <SettingsCard
           title="Moderation and pausing"
           description="Mods can delete a message or mute someone by right-clicking a line in the plugin. The moderation page has the rest, including pausing the chat for a spam wave or a raid."
@@ -191,7 +191,7 @@ export default function ChatSettingsPanel({ eventId, creator }: { eventId: numbe
             <p className="text-[13px] text-text-muted">Turn event chat on (and save) to moderate it here.</p>
           )}
         </SettingsCard>
-      </div>
+      </div>}
 
       {error && <p className="text-[12.5px] text-accent-red">{error}</p>}
       {!inBar && dirty && (

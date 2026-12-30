@@ -54,6 +54,7 @@ function grant(role: ClanGrant['role'], treasurerScope: 'all' | 'assigned' = 'al
     canEditTiles: false,
     canEditGuides: false,
     canCreateEvents: false,
+    canEditSettings: false,
     editorScope: 'all',
     treasurerScope,
     isOwner: role === 'owner',

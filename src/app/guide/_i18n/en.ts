@@ -3652,7 +3652,7 @@ export const en = {
         },
       ],
       outro:
-        'Three boxes sit under the role on Staff & roles, for anyone below admin, plain members included. **Can edit board tiles** opens **Edit** on the Board tab of every board, and the Task library. **Can create events** adds **New event**: they start a board and fill in its tiles, while its settings, teams and sign-ups stay with admins. **Can write guides** lets them write the clan’s guides. Admins have all three already.',
+        'Four boxes sit under the role on Staff & roles, for anyone below admin, plain members included. **Can edit board tiles** opens **Edit** on the Board tab of every board, and the Task library. **Can create events** adds **New event**: they start a board and fill in its tiles, while its settings, teams and sign-ups stay with admins. **Can change event settings** opens every event’s Settings: its look, dates, sign-ups, teams, rules and chat. Fees, prizes, co-hosts, staff, the type of event, and ending or deleting it stay with admins. **Can write guides** lets them write the clan’s guides. Admins have all four already.',
     },
 
     assign: {
@@ -3704,13 +3704,14 @@ export const en = {
     table: {
       title: 'Who can do what',
       intro:
-        'What each role reaches in the admin area. “If ticked” means the **Can edit board tiles**, **Can create events** or **Can write guides** box on Staff & roles.',
+        'What each role reaches in the admin area. “If ticked” means the **Can edit board tiles**, **Can create events**, **Can change event settings** or **Can write guides** box on Staff & roles.',
       areaLabel: 'Area',
       columns: ['Owner', 'Admin', 'Treasurer', 'Moderator', 'Member'],
       rows: [
         { area: 'Dashboard', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
         { area: 'Create a new event', cells: ['Yes', 'Yes', 'If ticked', 'If ticked', 'If ticked'] },
         { area: 'Events: edit, teams, sign-ups, launch', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
+        { area: 'Event settings: look, dates, sign-ups, teams, rules, chat', cells: ['Yes', 'Yes', 'If ticked', 'If ticked', 'If ticked'] },
         { area: 'Board tiles and the Task library', cells: ['Yes', 'Yes', 'If ticked', 'If ticked', 'If ticked'] },
         { area: 'Proofs to check', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
         { area: 'Weekly competitions', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
@@ -3747,6 +3748,10 @@ export const en = {
         {
           term: 'Board editor',
           body: 'builds and edits that board’s tiles. Given under the event’s **Settings** → **Staff** → **Board staff**, or with **Boards…** in a person’s actions on Staff & roles. A member given one sees only their boards in the admin area.',
+        },
+        {
+          term: 'Settings editor',
+          body: 'changes that event’s look, dates, sign-ups, teams, rules and chat, and nothing about its money, co-hosts or staff. Given in the same place, on its own or beside **Board editor**.',
         },
         {
           term: 'Board treasurer',

@@ -7,7 +7,7 @@ import { liveActAs } from '@/lib/actAs';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { clanGrant } from '@/lib/clanGrants';
 import { atLeast } from '@/lib/clanRoles';
-import { grantEventEditor, type BoardRole } from '@/lib/eventEditors';
+import { grantEventEditor, isBoardRole, type BoardRole } from '@/lib/eventEditors';
 import { inviteState, STAFF_INVITE_DAYS } from '@/lib/eventStaffInviteRules';
 import { editorGrantBlocked } from '@/lib/raceHideAheadDb';
 import { personOf } from '@/lib/roster';
@@ -108,7 +108,7 @@ export async function acceptStaffInvite(event: { id: number; clanId: number }, t
   if (await isBannedFromClan(event.clanId, await personOf(userId))) {
     return { ok: false, error: 'This clan has barred you.', status: 403 };
   }
-  const role: BoardRole = invite.role === 'treasurer' ? 'treasurer' : 'editor';
+  const role: BoardRole = isBoardRole(invite.role) ? invite.role : 'editor';
   if (!(await makerStillMay(event, invite.createdByUserId, role))) {
     return { ok: false, error: 'Whoever made this link can no longer give out this job. Ask the clan for a new one.', status: 403 };
   }
