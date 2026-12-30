@@ -438,6 +438,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
     pendingVerifications: provisionalCount,
     joinRequests,
     coHostInvites,
+    canAnswerCoHost: atLeast(session?.role, 'admin'),
     pendingSignups: {
       count: pendingSignupEvents.reduce((n, e) => n + e.count, 0),
       events: pendingSignupEvents,

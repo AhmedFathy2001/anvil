@@ -1,15 +1,14 @@
 'use client';
 
 import { clanPathOf } from '@/lib/clanScopedPaths';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+
+import ClanLink from '@/components/ClanLink';
 
 import { clanFetch } from '@/lib/clanFetch';
 import type { CohostRow } from '@/lib/coHost';
 
-/**
- * Co-host invites addressed to THIS clan — another clan has asked us to help run their event. An
- * admin accepts (which gives us our own team + staff seats there) or declines. Shown on the clan hub.
- */
 /** "12 Aug – 26 Aug", or nothing when nobody has dated it yet. */
 function dateRange(start: string | null, end: string | null): string | null {
   const fmt = (d: string) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -18,12 +17,19 @@ function dateRange(start: string | null, end: string | null): string | null {
   return null;
 }
 
-export default function PendingCoHostInvites({ initial }: { initial: CohostRow[] }) {
+/**
+ * Co-host invites addressed to THIS clan: another clan has asked us to help run their event. An owner
+ * or admin accepts (which gives us our own team and staff seats there) or declines. On Events and
+ * Manage events; a moderator sees the invite and who has to answer it.
+ */
+export default function CohostInvites({ initial, canAnswer = true }: { initial: CohostRow[]; canAnswer?: boolean }) {
+  const [joined, setJoined] = useState<string[]>([]);
   const [invites, setInvites] = useState(initial);
+  const router = useRouter();
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (invites.length === 0) return null;
+  if (invites.length === 0 && joined.length === 0) return null;
 
   async function respond(id: number, action: 'accept' | 'decline' | 'block') {
     setBusyId(id);
@@ -36,7 +42,10 @@ export default function PendingCoHostInvites({ initial }: { initial: CohostRow[]
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? 'That didn’t work');
+      const answered = invites.find((i) => i.id === id);
+      if (action === 'accept' && answered) setJoined((j) => [...j, answered.eventName]);
       setInvites((v) => v.filter((i) => i.id !== id));
+      router.refresh();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -50,6 +59,15 @@ export default function PendingCoHostInvites({ initial }: { initial: CohostRow[]
         <span className="molten h-5 w-1 shrink-0 rounded-sm" />
         <h2 className="text-[15px] font-semibold text-gold">Co-host invites</h2>
       </div>
+      {joined.map((name) => (
+        <p key={name} className="mb-2.5 text-[13px]">
+          You’re co-hosting <span className="text-gold">{name}</span>. Find it any time under Co-hosted on{' '}
+          <ClanLink href="/admin/events" className="text-gold hover:underline">
+            Manage events
+          </ClanLink>
+          .
+        </p>
+      ))}
       <ul className="flex flex-col gap-2.5">
         {invites.map((i) => (
           <li key={i.id} className="flex flex-col gap-2.5 rounded-xl border border-card-border bg-card-bg p-3.5 sm:flex-row sm:items-center">
@@ -67,10 +85,10 @@ export default function PendingCoHostInvites({ initial }: { initial: CohostRow[]
                   i.eventSignupFee ? `${i.eventSignupFee.toLocaleString()} gp entry` : null,
                 ]
                   .filter(Boolean)
-                  .join(' · ')}
+                  .join(', ')}
               </div>
               <div className="mt-0.5 text-[12.5px] text-text-muted">
-                Accept and you get your own team on their board, run by your staff — roster, proof, your
+                Accept and you get your own team on their board, run by your staff: roster, proof and your
                 players’ fees.
               </div>
               <a
@@ -82,7 +100,8 @@ export default function PendingCoHostInvites({ initial }: { initial: CohostRow[]
                 Look at the board first →
               </a>
             </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
+            {!canAnswer && <p className="shrink-0 text-[12.5px] text-text-muted sm:max-w-44">An owner or admin of your clan has to answer this.</p>}
+            {canAnswer && <div className="flex shrink-0 flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => respond(i.id, 'accept')}
@@ -109,7 +128,7 @@ export default function PendingCoHostInvites({ initial }: { initial: CohostRow[]
               >
                 Decline &amp; block this clan
               </button>
-            </div>
+            </div>}
           </li>
         ))}
       </ul>

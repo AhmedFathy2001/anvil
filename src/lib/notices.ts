@@ -42,7 +42,7 @@ import { LIVE_FOLLOW_HREF, LIVE_FOLLOW_NOTICE_KIND } from '@/lib/liveFollowRules
 /** user_notices kind of clip storage notices (lib/clipStorage), which link to the Clips settings. */
 const CLIP_STORAGE_NOTICE_KIND = 'clip-storage';
 import { clanPathOf } from '@/lib/clanScopedPaths';
-import { COHOST_INVITE_NOTICE_KIND } from '@/lib/coHost';
+import { COHOST_INVITES_PATH, COHOST_INVITE_NOTICE_KIND } from '@/lib/coHost';
 import { JOINING_NOTICE_KIND, joinPagePath } from '@/lib/applicantNotice';
 import { mayReach } from '@/lib/welcomeDm';
 import { stopRow } from '@/lib/welcomeDmText';
@@ -86,7 +86,7 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
     .limit(10);
   // Go-live alerts are the recording module's (lib/recordingSwitch): not shown while it is off for them.
   const recording = await recordingOn(userId);
-  // A co-host invite is answered on the invited clan's Members page.
+  // A co-host invite is answered on the invited clan's Manage events page.
   const inviteIds = rows.flatMap((r) => (r.kind === COHOST_INVITE_NOTICE_KIND && r.refId != null ? [r.refId] : []));
   const invites = inviteIds.length
     ? await db
@@ -96,7 +96,7 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
         // clan-scope: global -- the invites this login was told about; only the clan's address is read.
         .where(inArray(eventCohosts.id, inviteIds))
     : [];
-  const inviteHref = new Map(invites.map((i) => [i.id, `${clanPathOf(i, '/admin/people')}#cohost-invites`]));
+  const inviteHref = new Map(invites.map((i) => [i.id, clanPathOf(i, COHOST_INVITES_PATH)]));
   // "X asked to join your clan" (lib/recruit) opens that clan's Joining page.
   const askIds = rows.flatMap((r) => (r.kind === RECRUIT_ASK_NOTICE_KIND && r.refId != null ? [r.refId] : []));
   const askClans = askIds.length

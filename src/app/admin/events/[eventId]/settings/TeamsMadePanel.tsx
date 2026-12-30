@@ -91,7 +91,12 @@ export default function TeamsMadePanel({
       }
     >
       {perClan ? (
-        <p className="text-sm text-text-muted">Clan against clan: each player’s clan is their team.</p>
+        <p className="text-sm text-text-muted">
+          Clan against clan: each player’s clan is their team.{' '}
+          <ClanLink href={`/admin/events/${eventId}/settings#cohosts`} className="text-gold hover:underline">
+            Change it with the co-hosts
+          </ClanLink>
+        </p>
       ) : (
         <>
           {lockedWhy && <p className="mb-3 text-[12.5px] text-text-muted">{lockedWhy}</p>}

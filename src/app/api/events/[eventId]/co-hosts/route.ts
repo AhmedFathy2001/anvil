@@ -15,6 +15,7 @@ import { creatorCan, creatorMinPlanNameFor } from '@/lib/creatorCatalog';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { withPlanInForce } from '@/lib/planTrials';
 import { refusePractice } from '@/lib/practiceGuard';
+import { clanTeamsOf, setClanTeams } from '@/lib/perClanTeams';
 import { findHost } from '@/lib/hostRow';
 
 export const CASH_POLICIES = ['host-holds', 'each-settles', 'clans-collect-host-pays'] as const;
@@ -41,11 +42,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
     cohosts: await cohostsForEvent(eventId),
     cashPolicy: event.cashPolicy,
     settlement: await settlementForEvent(eventId),
+    clanTeams: await clanTeamsOf(event),
   });
 }
 
 /**
- * Host-admin settings on the event's co-hosting: who holds the cash (`cashPolicy`), or whether one
+ * Host-admin settings on the event's co-hosting: who holds the cash (`cashPolicy`), whether players go
+ * on their own clan's team (`clanTeams`), or whether one
  * co-host's staff may author the board (`cohostId` + `staffCanEditBoard`).
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ eventId: string }> }) {
@@ -63,6 +66,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
   if (!event) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const body = await request.json().catch(() => null);
+  if (body && 'clanTeams' in body) {
+    if (typeof body.clanTeams !== 'boolean') return NextResponse.json({ error: 'clanTeams must be true or false' }, { status: 400 });
+    const r = await setClanTeams(event, body.clanTeams, session.userId);
+    return r.ok ? NextResponse.json(r) : NextResponse.json({ error: r.error }, { status: 409 });
+  }
   if (body && 'boardAccess' in body) {
     const cohostId = Number(body.cohostId);
     if (!Number.isInteger(cohostId)) return NextResponse.json({ error: 'cohostId is required' }, { status: 400 });

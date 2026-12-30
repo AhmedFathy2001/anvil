@@ -24,6 +24,7 @@ import {
   type NewParticipant,
   type Participant,
 } from '@/lib/participants';
+import { clanTeamForAccount } from '@/lib/perClanTeams';
 import { captureStartingStatsSoon } from '@/lib/startingStats';
 import {
   checkPick,
@@ -104,7 +105,7 @@ export async function enrolPlaced(
             )[0];
       if (existing && existing.teamId != null) return { ok: true, row: existing, created: false, teamId: existing.teamId };
 
-      const decided = await decideTeam(tx, event.id, placement, event, values.name, opts.requestedTeamId ?? null);
+      const decided = await decideTeam(tx, event.id, placement, event, values.name, opts.requestedTeamId ?? null, accountId ?? null);
       if (!decided.ok) return decided;
       const teamId = decided.teamId;
 
@@ -145,7 +146,13 @@ async function decideTeam(
   event: PlacementEvent,
   playerName: string,
   requestedTeamId: number | null,
+  accountId: number | null,
 ): Promise<{ ok: true; teamId: number | null } | { ok: false; reason: 'full' | 'no-such-team' | 'ahead' }> {
+  // Each clan is a team: the clan they are a member of decides it. Somebody whose clan isn't on the
+  // board waits in the pool for the host to place by hand.
+  if (event.teamFormation === 'per_clan') {
+    return { ok: true, teamId: accountId == null ? null : await clanTeamForAccount(eventId, accountId, tx) };
+  }
   if (placement === 'draft') return { ok: true, teamId: null };
 
   const loads = await teamLoads(eventId, tx);
@@ -218,6 +225,7 @@ export interface SeatingEvent extends PlacementEvent {
  *   2. the board's Team placement (auto / pick / solo). The primary account is placed first, so it
  *      decides the team (a solo team is named after it); their other accounts join that same team,
  *      as "all on the same team" has always meant for multi-account entries.
+ *      Where each clan is a team, the primary's clan decides it the same way.
  *   3. the draft pool, as every sign-up landed before placement existed.
  *
  * Nobody already on a team is moved, with one exception: on a players-pick board, before it starts,
@@ -244,6 +252,7 @@ export async function seatSignupAccounts(input: {
 }): Promise<{ ok: true; teamId: number | null } | { ok: false; reason: 'full' | 'no-such-team' | 'ahead' }> {
   const { event, inviteTeamId, pickTeamId, now } = input;
   const placement = input.poolOnly && inviteTeamId == null ? 'draft' : placementOf(event);
+  const byClan = event.teamFormation === 'per_clan' && !input.poolOnly;
   const accounts = [...input.accounts].sort((a, b) =>
     a.seatId === input.primarySeatId ? -1 : b.seatId === input.primarySeatId ? 1 : 0,
   );
@@ -260,7 +269,7 @@ export async function seatSignupAccounts(input: {
   });
 
   // 1 + 3: an invite, or a board that does not place people — exactly the behaviour before placement.
-  if (inviteTeamId != null || placement === 'draft') {
+  if (inviteTeamId != null || (placement === 'draft' && !byClan)) {
     let primaryTeam: number | null = null;
     for (const a of accounts) {
       const existing = existingBySeat.get(a.seatId);

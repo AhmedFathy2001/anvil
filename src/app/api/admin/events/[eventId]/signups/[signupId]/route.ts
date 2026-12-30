@@ -16,7 +16,7 @@ import { enrolParticipant, participantForSeat, removeParticipantForWithdrawnSeat
 import { assertEventEditable } from '@/lib/eventLock';
 import { cohostSignupClanFor } from '@/lib/eventEditors';
 import { captureStartingStatsSoon } from '@/lib/startingStats';
-import { placementOf } from '@/lib/teamPlacement';
+import { placesOnEntry } from '@/lib/teamPlacement';
 import { enrolPlaced } from '@/lib/teamPlacementDb';
 import { PlanLimitError } from '@/lib/creatorPlansDb';
 import { SignupChangedError, withHostEventRoom } from '@/lib/friendEvents';
@@ -253,10 +253,9 @@ export async function PATCH(
           timezone,
           playerToken: generatePlayerToken(),
         };
-        // An auto-balanced or solo board places them as a self-serve sign-up would (lib/teamPlacement).
+        // An auto-balanced, solo or clan-team board places them as a self-serve sign-up would (lib/teamPlacement).
         const placingEvent = seatTeamId == null ? await db.query.events.findFirst({ where: eq(events.id, evtId) }) : null;
-        const placement = placingEvent ? placementOf(placingEvent) : 'draft';
-        if (placingEvent && (placement === 'auto' || placement === 'solo')) {
+        if (placingEvent && placesOnEntry(placingEvent)) {
           await enrolPlaced(placingEvent, values);
         } else {
           await enrolParticipant({ ...values, teamId: seatTeamId }); // null → the pool, draftable/assignable
@@ -265,8 +264,7 @@ export async function PATCH(
         // Waited in the pool for this approval (a pending sign-up isn't placed): an auto-balanced or
         // solo board places them now, exactly as a self-serve sign-up would have been.
         const placingEvent = await db.query.events.findFirst({ where: eq(events.id, evtId) });
-        const placement = placingEvent ? placementOf(placingEvent) : 'draft';
-        if (placingEvent && (placement === 'auto' || placement === 'solo')) {
+        if (placingEvent && placesOnEntry(placingEvent)) {
           await enrolPlaced(placingEvent, {
             eventId: evtId,
             clanMemberId: existingPlayer.clanMemberId ?? signup.clanMemberId,

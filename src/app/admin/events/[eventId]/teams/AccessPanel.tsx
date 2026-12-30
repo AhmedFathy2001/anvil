@@ -20,7 +20,7 @@ interface Invite {
 }
 
 const VISIBILITY: { value: string; label: string; hint: string }[] = [
-  { value: 'clan', label: 'Your clan', hint: 'Only people on your member list — plus anyone, if your clan is public.' },
+  { value: 'clan', label: 'Your clan', hint: 'It’s your clan’s event, on your clan’s pages. Anyone with the link can look.' },
   { value: 'invited', label: 'Invited only', hint: 'Hidden unless you invite their clan, or them by name.' },
   { value: 'public', label: 'Anyone', hint: 'Listed and readable by anybody on Anvil.' },
 ];
@@ -31,7 +31,7 @@ const ENTRY: { value: string; label: string; hint: string }[] = [
   {
     value: 'open',
     label: 'Clans and people I invited',
-    hint: 'They just play. Anyone else has to ask, and you answer.',
+    hint: 'They, and your co-hosts’ members, can sign up. Anyone else has to ask you first.',
   },
   {
     value: 'approval',

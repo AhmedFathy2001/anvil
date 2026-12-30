@@ -15,6 +15,7 @@ import { getTierBands } from '@/lib/pluginConfig';
 import EventEditorsPanel from '../EventEditorsPanel';
 import RulebookPanel from '../RulebookPanel';
 import AccessPanel from '../teams/AccessPanel';
+import { clanTeamsOf } from '@/lib/perClanTeams';
 import CoHostPanel from '../teams/CoHostPanel';
 import AccountsPanel from './AccountsPanel';
 import LuckyTilePanel from './LuckyTilePanel';
@@ -158,7 +159,9 @@ export function RulesSection({ s }: { s: Loaded }) {
 export async function AccessSection({ s }: { s: Loaded }) {
   const { id, event, kind } = s;
   // Co-hosting is between in-game clans; a creator space has none (lib/coHost coHostKindRefusal).
-  const [cohosts, settlement] = kind.creator ? [null, null] : await Promise.all([cohostsForEvent(id), settlementForEvent(id)]);
+  const [cohosts, settlement, clanTeams] = kind.creator
+    ? [null, null, null]
+    : await Promise.all([cohostsForEvent(id), settlementForEvent(id), clanTeamsOf(event)]);
   return (
     <>
       <div id="access" className="scroll-mt-28 space-y-6 rounded-xl">
@@ -169,9 +172,9 @@ export async function AccessSection({ s }: { s: Loaded }) {
           <EntryGatePanel eventId={id} />
         </div>
       )}
-      {!kind.creator && cohosts && (
+      {!kind.creator && cohosts && clanTeams && (
         <div id="cohosts" className="scroll-mt-28 rounded-xl">
-          <CoHostPanel eventId={id} initial={cohosts} cashPolicy={event.cashPolicy} settlement={settlement} />
+          <CoHostPanel eventId={id} initial={cohosts} cashPolicy={event.cashPolicy} settlement={settlement} clanTeams={clanTeams} />
         </div>
       )}
     </>

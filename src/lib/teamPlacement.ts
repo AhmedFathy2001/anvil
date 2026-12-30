@@ -224,3 +224,53 @@ export function normaliseTeamCap(v: unknown): number | null | 'invalid' {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > MAX_TEAM_CAP) return 'invalid';
   return v;
 }
+
+/** A stable team colour per clan, matched to the nav/profile crest hue. */
+export function teamColorForClan(slug: string): string {
+  let h = 0;
+  for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) % 360;
+  // HSL(h, 55%, 50%) → hex, so teams.color (a hex string the board reads) matches the crest.
+  const s = 0.55;
+  const l = 0.5;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  const hx = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return `#${hx(r)}${hx(g)}${hx(b)}`;
+}
+
+/** Hue of a #rrggbb colour in degrees, or null for a grey or anything unreadable. */
+function hueOf(hex: string): number | null {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+  if (!m) return null;
+  const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x, 16) / 255);
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d === 0) return null;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+/** A clan team's colour: its crest's, unless a team already on the board looks too much like it. */
+export function clanTeamColour(slug: string, usedColours: readonly string[]): string {
+  const crest = teamColorForClan(slug);
+  const hue = hueOf(crest);
+  const close = usedColours.some((c) => {
+    const other = hueOf(c);
+    if (hue == null || other == null) return false;
+    const gap = Math.abs(hue - other);
+    return Math.min(gap, 360 - gap) < 30;
+  });
+  return close ? nextTeamColour(usedColours) : crest;
+}
+
+/**
+ * Does somebody get a team the moment they are let in, without choosing one? An even split, a solo
+ * board, and a board where each clan is a team. (Players pick needs their choice; a draft waits.)
+ */
+export function placesOnEntry(event: { teamPlacement?: string | null; teamFormation?: string | null }): boolean {
+  if (event.teamFormation === 'per_clan') return true;
+  const placement = placementOf(event);
+  return placement === 'auto' || placement === 'solo';
+}

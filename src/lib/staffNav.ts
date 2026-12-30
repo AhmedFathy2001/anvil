@@ -15,7 +15,7 @@ import { weeklyStatus } from '@/lib/weeklyStage';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { pendingUpdateCount } from '@/lib/guides';
-import { coHostedBoardLinks } from '@/lib/coHost';
+import { coHostedBoardLinks, pendingCoHostInvites } from '@/lib/coHost';
 import { getClanFeatures } from '@/lib/clanFeatures';
 import { flaggedProofBoards } from '@/lib/flaggedProofs';
 import { canPayForPlan } from '@/lib/planPayers';
@@ -103,7 +103,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
   const can = (href: string) => redirectFor(href, access) === null;
   const isModerator = holdsModeratorTier(session);
 
-  const [joining, flaggedBoards, cofferPending, guideUpdates, setup, payer, running] = await Promise.all([
+  const [joining, flaggedBoards, cofferPending, guideUpdates, setup, payer, running, invites] = await Promise.all([
     // Everyone waiting on Joining, the same number its tab shows.
     creator ? Promise.resolve(0) : joiningWaiting(clan.id, isModerator),
     canCheckProofs ? flaggedProofBoards(clan.id) : Promise.resolve([] as { eventId: number; count: number }[]),
@@ -123,6 +123,8 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
       : isModerator
         ? runningEvents(clan.id).then((rows) => rows.filter((r) => redirectFor(r.href, access) === null))
         : Promise.resolve([]),
+    // Clans asking this one to co-host, answered on Manage events by an owner or admin.
+    isAdmin && !creator ? pendingCoHostInvites(clan.id).then((r) => r.length) : Promise.resolve(0),
   ]);
 
   const flagged = flaggedBoards.reduce((n, x) => n + x.count, 0);
@@ -226,6 +228,8 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     sprite: 'fireCape',
     matchPrefix: true,
     alsoMatch: ['/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/polls', '/admin/tile-library', '/admin/cohosted'],
+    badge: invites,
+    attn: invites > 0,
     row: 'events',
     children: menu([
       { href: '/events', label: 'Events', alsoMatch: EVENTS_ALSO },
@@ -233,6 +237,8 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
         href: manageEvents,
         label: 'Manage events',
         exact: true,
+        badge: invites,
+        attn: invites > 0,
         // Any one event's pages too, unless it is listed under Running now (then that row is lit).
         alsoMatch: [...eventsTabPaths, '/admin/events'],
         exclude: running.map((e) => e.href),

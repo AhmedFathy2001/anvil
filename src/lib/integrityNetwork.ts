@@ -1,7 +1,7 @@
 // Account-sharing checks: which network each player's plugin connects from, on boards that opted in.
 //
-// Off unless the host turned on rules.sharingChecks, which the rules card and the sign-up page then
-// tell every player. The plugin sends nothing new — every request already arrives with the address
+// Off unless the host turned on rules.sharingChecks, which the rules card and the privacy policy
+// disclose. The plugin sends nothing new — every request already arrives with the address
 // Cloudflare saw — and nothing here stores it: the network (IPv4 address, IPv6 /64) is HMAC'd with a
 // key that includes the event, so two players' hashes can be compared inside one event and the value
 // means nothing anywhere else. Staff see only "same network as X", "two countries" or "added late,
