@@ -216,8 +216,20 @@ test('removing a co-host with players on its team ends its staff’s seats and i
   assert.equal((await staffOf(ev.id)).length, 2);
   await T.setClanTeams(await reload(ev.id), true, hostOwner);
   const teamId = await enter(ev.id, await player(rival, 'R9'));
+  await L.db.update(L.schema.teams).set({ captainUserId: rivalMod }).where(eq(L.schema.teams.id, teamId!));
   assert.deepEqual(await C.endCoHosting(cohostId, hostOwner), { ok: true, removedTeam: false });
+  assert.equal((await teamsOf(ev.id)).find((t) => t.id === teamId)!.captainUserId, null, 'their staff captain steps down');
   const live = (await L.db.select().from(L.schema.teamInvites).where(eq(L.schema.teamInvites.teamId, teamId!))).filter((i) => !i.revokedAt);
   assert.equal(live.length, 0);
   assert.deepEqual(await staffOf(ev.id), []);
+
+  // A captain who is only a player of that clan stays.
+  const ev2 = await event();
+  const second = await accept(ev2.id);
+  await T.setClanTeams(await reload(ev2.id), true, hostOwner);
+  const team2 = await enter(ev2.id, await player(rival, 'R10'));
+  const [plain] = await L.db.insert(L.schema.users).values({ displayName: 'Plain' }).returning();
+  await L.db.update(L.schema.teams).set({ captainUserId: plain.id }).where(eq(L.schema.teams.id, team2!));
+  await C.endCoHosting(second, hostOwner);
+  assert.equal((await teamsOf(ev2.id)).find((t) => t.id === team2)!.captainUserId, plain.id);
 });

@@ -555,6 +555,17 @@ export async function endCoHosting(
           ),
         ),
       );
+    // A captain who is one of that clan's staff steps down with them. A plain player who captains stays:
+    // the players are still here, and the host can name somebody else.
+    await tx
+      .update(teams)
+      .set({ captainUserId: null })
+      .where(
+        and(
+          eq(teams.id, teamId),
+          inArray(teams.captainUserId, tx.select({ id: clanStaff.userId }).from(clanStaff).where(eq(clanStaff.clanId, row.clanId))),
+        ),
+      );
     await tx
       .update(teamInvites)
       .set({ revokedAt: new Date().toISOString() })
