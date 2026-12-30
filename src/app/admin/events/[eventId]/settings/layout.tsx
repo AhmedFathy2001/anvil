@@ -28,7 +28,7 @@ export default async function EventSettingsLayout({ children, params }: { childr
   return (
     <div data-settings-root className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-10">
       <SettingsTabsProvider tabs={tabs.map((t) => t.key)}>
-        <SettingsNav eventId={id} kind={kind} tabs={tabs} holder={holder} boardParts={holder ? [] : boardRulesParts(kind, { race: event.format === 'tilerace', practice: !!event.practice })} />
+        <SettingsNav eventId={id} kind={kind} tabs={tabs} holder={holder} discord={!holder && !kind.goals} boardParts={holder ? [] : boardRulesParts(kind, { race: event.format === 'tilerace', practice: !!event.practice })} />
         {/* One save bar for every section (SaveBar): panels register their unsaved edits with it. */}
         {/* In the settings' own column: loose in the grid it landed under the section list, squeezed. */}
         <div className="min-w-0">
