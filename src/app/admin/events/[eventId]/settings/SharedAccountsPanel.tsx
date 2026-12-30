@@ -38,7 +38,7 @@ export default function SharedAccountsPanel({ eventId, initial }: { eventId: num
     <SettingsCard
       id="shared-accounts"
       title="Shared accounts"
-      description="Flags to staff, never a block. Players are told on the rules and sign-up pages."
+      description="Flags to staff, never a block. The event’s rules and the privacy policy say so."
     >
       <Checkbox
         checked={on}
