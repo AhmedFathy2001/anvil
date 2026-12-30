@@ -161,7 +161,7 @@ export async function AccessSection({ s }: { s: Loaded }) {
   const [cohosts, settlement] = kind.creator ? [null, null] : await Promise.all([cohostsForEvent(id), settlementForEvent(id)]);
   return (
     <>
-      <div id="access" className="scroll-mt-28 rounded-xl">
+      <div id="access" className="scroll-mt-28 space-y-6 rounded-xl">
         <AccessPanel eventId={id} creator={kind.creator} />
       </div>
       {kind.streams && (
