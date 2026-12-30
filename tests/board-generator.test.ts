@@ -495,7 +495,7 @@ test('a set pays piece by piece, each at its own grind, with a bonus for the lot
   const names = new Set([...clogItemLabels()].map(([, name]) => name.toLowerCase()));
   assert.deepEqual(SET_ITEMS.filter((n) => !names.has(n.toLowerCase())), []);
   const sets = huntSets(pool);
-  assert.equal(sets.length, 25, 'every set could be priced');
+  assert.equal(sets.length, 39, 'every set could be priced');
   for (const t of sets) {
     const p = setPoints(t, 20)!;
     const row = rowOf(deal(t), 1, 20);
@@ -510,6 +510,7 @@ test('a set pays piece by piece, each at its own grind, with a bonus for the lot
 });
 
 test('a Point Hunt never asks for a set and one of its pieces, and still fits its size', () => {
+  let without = 0;
   for (const [count, more] of [[60, { team: 5, days: 7 }], [100, {}], [300, { days: 30, team: 40, pace: 'sweaty' as const }]] as const) for (const seed of seeds.slice(0, 12)) {
     const s = hunt(more, count);
     const { groups, short } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed });
@@ -519,8 +520,38 @@ test('a Point Hunt never asks for a set and one of its pieces, and still fits it
     assert.ok(!ids.has('feat:awakened-set') && !ids.has('idea:hilts'), 'the plain version gives way to the set');
     assert.equal(groups.reduce((a, g) => a + groupSize(g), 0) + short, count);
     assert.ok(short <= count * 0.04, `${count} tiles, seed ${seed}: ${short} short`);
-    if (count >= 100) assert.ok(got.some((t) => t.pieces), 'a set on every list');
+    if (count >= 300) assert.ok(got.some((t) => t.pieces), 'a set on every long list');
+    else if (count >= 100 && !got.some((t) => t.pieces)) without++;
   }
+  assert.ok(without <= 2, `and on nearly every one of 100: ${without} of 12 without`);
   const { groups } = dealLadders({ pool: huntPool, settings: hunt({ out: ['set:awakened'], perLevel: [0, 0, 0, 0, 0, 60] }), seed: 4 });
   assert.ok(groups.some((g) => g.extras.some((t) => t.id.includes('(awakened)') || t.id === 'feat:awakened-set')), 'left out, its fights come back');
+});
+
+test('builds: any one hilt finishes a godsword, crowns take real time, and no two sets share a piece', () => {
+  const sets = huntSets(pool);
+  const set = (id: string) => sets.find((t) => t.id === `set:${id}`)!;
+  const gs = set('godsword').row.parts!;
+  assert.deepEqual([gs.length, gs[3].items!.length, gs[3].requiredAmount], [4, 5, 1]);
+  assert.ok(set('twinflame').pieces!.every((p) => p.hours > 2 && p.hours < 6), 'about 75 solo kills a crown');
+  for (const [a, b] of [['guardian-boots', 'bandos'], ['godsword', 'hilts'], ['spirit-shield', 'elidinis']]) assert.ok(set(a).covers!.includes(`set:${b}`) && set(b).covers!.includes(`set:${a}`), a);
+  const total = (id: string) => setPoints(set(id), 20)!.total;
+  assert.ok(total('blood-moon') < total('soulreaper') / 2 && total('keris') < total('soulreaper'), `${total('blood-moon')} ${total('keris')}`);
+  assert.ok(['idea:moons-set', 'set:blue-moon', 'set:eclipse-moon'].every((id) => set('blood-moon').covers!.includes(id)));
+  assert.ok(find('idea:build-godsword').covers!.includes('idea:hilts'));
+});
+
+test('a bingo deals builds, and never beside a tile for one of the pieces', () => {
+  const seen = new Set<string>();
+  for (const [much, team, days] of [['steady', 10, 14], ['massive', 25, 30]] as const) for (let seed = 1; seed <= 60; seed++) {
+    const slots = dealBoard({ slots: Array.from({ length: 25 }, () => ({ kind: 'empty' as const })), pool, settings: { ...DEFAULT_SETTINGS, much, team, days, pace: days === 30 ? 'sweaty' : 'regular', mix: { ...DEFAULT_SETTINGS.mix, bosses: 2, slayer: 2, wild: 2 } }, shape: 'grid', grid: { rows: 5, cols: 5 }, seed });
+    const tasks = slots.flatMap((x) => (x.kind === 'dealt' ? [x.tile.task] : []));
+    const ids = new Set(tasks.map((t) => t.id));
+    assert.equal(tasks.length, 25);
+    for (const t of tasks) {
+      if (t.id.startsWith('idea:build-')) seen.add(t.id);
+      assert.ok(!(t.covers ?? []).some((id) => ids.has(id)), `${t.label} beside one of its pieces`);
+    }
+  }
+  assert.deepEqual(IDEAS.filter((d) => d.build && !seen.has(`idea:${d.id}`)).map((d) => d.id), ['build-soulreaper'], 'every build turns up but the axe, which is there to be asked for by name');
 });

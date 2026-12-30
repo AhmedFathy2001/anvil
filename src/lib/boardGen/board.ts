@@ -156,8 +156,9 @@ const FAR = [5, Infinity] as const;
 /** One tile about `want` hours long, from the closest lengths that have anything. */
 function pick(cands: readonly DealtTile[], want: number, used: Map<string, number>, most: number, reaches: readonly number[], s: BoardSettings, rand: () => number, deep?: ReadonlyMap<Mix, number>): DealtTile | null {
   // A second tile about the same boss is still a different tile, until nothing else is left.
-  // The very same tile never comes up twice, however full the board is of one kind.
-  const free = cands.filter((c) => !used.has(`${c.task.id}@${c.n}`) && (used.get(c.task.family) ?? 0) < Math.max(most, deep?.get(kindOn(c.task, s.mix)) ?? 0) && (most > 2 || !used.has(c.task.id)));
+  // The very same tile never comes up twice, however full the board is of one kind, and nor does a build
+  // beside a tile for one of its pieces.
+  const free = cands.filter((c) => !used.has(`${c.task.id}@${c.n}`) && !used.has(`covered:${c.task.id}`) && !(c.task.covers ?? []).some((id) => used.has(id)) && (used.get(c.task.family) ?? 0) < Math.max(most, deep?.get(kindOn(c.task, s.mix)) ?? 0) && (most > 2 || !used.has(c.task.id)));
   for (const reach of reaches) {
     const near = free.filter((c) => c.hours >= want / reach && c.hours <= want * reach);
     if (!near.length) continue;
@@ -216,6 +217,10 @@ export function dealBoard(input: {
   });
   const used = new Map<string, number>();
   for (const s of slots) for (const f of slotFamilies(s)) used.set(f, (used.get(f) ?? 0) + 1);
+  for (const s of slots) if (s.kind === 'dealt' && s.tile.task.kind === 'drop') {
+    used.set(s.tile.task.id, 1);
+    for (const id of s.tile.task.covers ?? []) used.set(`covered:${id}`, 1);
+  }
 
   let free = slots.flatMap((s, i) => (s.kind === 'empty' ? [i] : []));
   const cap = capHours(settings);
@@ -254,6 +259,7 @@ export function dealBoard(input: {
     left -= tile.hours;
     used.set(tile.task.family, (used.get(tile.task.family) ?? 0) + 1);
     used.set(tile.task.id, 1);
+    for (const id of tile.task.covers ?? []) used.set(`covered:${id}`, 1);
     used.set(`${tile.task.id}@${tile.n}`, 1);
     dealt.push({ kind: 'dealt', tile, lock: false });
   };
@@ -315,6 +321,7 @@ const SHORT: Record<string, string> = {
   lms: 'last man standing', ca: 'combat task', cas: 'combat task', rc: 'runecraft', gwd: 'god wars', dt2: 'desert treasure', dks: 'dagannoth', dk: 'dagannoth', clog: 'collection log', pk: 'player kill',
   pvp: 'player', wildy: 'wilderness|callisto', jad: 'jad|tzhaar', jads: 'tzhaar', zuk: 'zuk|inferno', tbow: 'twisted bow', corp: 'corporeal', kbd: 'king black', kq: 'kalphite', bandos: 'graardor', arma: 'armadyl|kreearra',
   sara: 'saradomin|zilyana', zammy: 'zamorak|tsutsaroth', wt: 'wintertodt', dwh: 'dragon warhammer', bcp: 'bandos chestplate', skilling: 'skill', colo: 'colosseum|sol heredit', bludgeon: 'bludgeon', whip: 'abyssal whip',
+  sra: 'soulreaper', nox: 'noxious', hally: 'halberd', dhl: 'dragon hunter lance', zcb: 'zaryte crossbow', tsotd: 'toxic staff', gs: 'godsword',
 };
 /** Tasks matching what somebody typed: every word has to be there, the closest names first. */
 export function searchTasks(pool: readonly PoolTask[], query: string, limit = 8): PoolTask[] {
@@ -338,12 +345,15 @@ export function searchTasks(pool: readonly PoolTask[], query: string, limit = 8)
  */
 export function swapsFor(tile: DealtTile, slots: readonly Slot[], pool: readonly PoolTask[], settings: BoardSettings, page = 0, limit = 4): DealtTile[] {
   const taken = new Set(slots.flatMap(slotFamilies));
+  const others = slots.flatMap((s) => (s.kind === 'dealt' && s.tile.task.id !== tile.task.id ? [s.tile.task] : []));
+  const ids = new Set(others.map((t) => t.id));
+  const covered = new Set(others.flatMap((t) => t.covers ?? []));
   const time = (t: DealtTile) => timeOf(t.task, settings.pace === 'sweaty' ? 'regular' : settings.pace) * t.n;
   const fast = (t: DealtTile) => t.task.strong * t.n;
   const off = (a: number, b: number) => Math.abs(Math.log(a / b));
   const best = new Map<string, { t: DealtTile; score: number }>();
   for (const task of pool) {
-    if (taken.has(task.family) || Math.abs(task.level - tile.task.level) > 1) continue;
+    if (taken.has(task.family) || covered.has(task.id) || (task.covers ?? []).some((id) => ids.has(id)) || Math.abs(task.level - tile.task.level) > 1) continue;
     const t = amountNear(task, tile.hours, settings);
     const apart = Math.max(off(time(t), time(tile)), off(fast(t), fast(tile)));
     if (apart > Math.log(1.6) || !fits(t, settings, true)) continue;

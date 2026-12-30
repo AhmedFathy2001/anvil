@@ -34,6 +34,8 @@ export interface Idea {
   like?: { ids: string[]; strong: number; average: number };
   /** An item to wear where the tile has no picture of its own. */
   iconItem?: number;
+  /** Something made from its pieces: never dealt beside a tile that asks for one of them. */
+  build?: boolean;
   /** Only found by searching. */
   hidden?: boolean;
   /** Fighting other players: dealt only when the host asks for lots of the Wilderness. */
@@ -135,6 +137,14 @@ const BOSSES: Idea[] = [
   { id: 'each-gwd', mix: 'bosses', style: 'each', name: 'Every God Wars boss', label: 'kills of every God Wars boss', labelOne: 'kill of every God Wars boss', family: 'god wars', level: 3, amountIn: 'parts', row: each(GWD, ['General Graardor', "K'ril Tsutsaroth", 'Commander Zilyana', "Kree'arra"]), like: { ids: kc(...GWD), strong: 1, average: 1 } },
   { id: 'any-gwd', mix: 'bosses', style: 'kills', name: 'God Wars bosses', label: 'God Wars boss kills', labelOne: 'God Wars boss kill', family: 'god wars', level: 2, amountIn: 'stat', row: stat(GWD), like: { ids: kc('generalGraardor'), strong: 1, average: 1 } },
   { id: 'hilt', mix: 'bosses', style: 'drop', name: 'Any hilt', label: 'Any God Wars hilt', family: 'hilt', level: 2, row: pool(HILTS) },
+  { id: 'build-twinflame', build: true, mix: 'bosses', style: 'set', name: 'Twinflame staff', label: 'Build a Twinflame staff: the fire and ice crowns', family: 'royalTitans', level: 1, row: set(['Fire element staff crown', 'Ice element staff crown']) },
+  { id: 'build-soulreaper', build: true, mix: 'bosses', style: 'set', name: 'Soulreaper axe', label: 'Build a Soulreaper axe: all four pieces', family: 'soulreaper', level: 3, row: set(["Executioner's axe head", 'Eye of the duke', "Leviathan's lure", "Siren's staff"]) },
+  { id: 'build-godsword', build: true, mix: 'bosses', style: 'set', name: 'Any godsword', label: 'Build any godsword: all three shards and a hilt', family: 'godsword shard', level: 2, row: sets({ ...Object.fromEntries([1, 2, 3].map((n) => [`Shard ${n}`, [`Godsword shard ${n}`]])), Hilt: [...HILTS, 'Ancient hilt'] }, 'all', 1) },
+  { id: 'build-guardian-boots', build: true, mix: 'bosses', also: 'slayer', style: 'set', name: 'Guardian boots', label: 'Build Guardian boots: Bandos boots and a black tourmaline core', family: 'guardian boots', level: 2, row: set(['Bandos boots', 'Black tourmaline core']) },
+  { id: 'build-tentacle', build: true, mix: 'slayer', style: 'set', name: 'Abyssal tentacle', label: 'Build an Abyssal tentacle: a whip and a kraken tentacle', family: 'abyssal tentacle', level: 1, row: set(['Abyssal whip', 'Kraken tentacle']) },
+  { id: 'build-noxious', build: true, mix: 'slayer', also: 'bosses', style: 'set', name: 'Noxious halberd', label: 'Build a Noxious halberd: point, blade and pommel', family: 'araxxor', level: 3, row: set(['Noxious point', 'Noxious blade', 'Noxious pommel']) },
+  { id: 'build-bludgeon', build: true, mix: 'slayer', also: 'bosses', style: 'set', name: 'Abyssal bludgeon', label: 'Build an Abyssal bludgeon: spine, claw and axon', family: 'abyssalSire', level: 2, row: set(['Bludgeon spine', 'Bludgeon claw', 'Bludgeon axon']) },
+  { id: 'build-voidwaker', build: true, mix: 'wild', style: 'set', name: 'Voidwaker', label: 'Build a Voidwaker: hilt, blade and gem', family: 'voidwaker', level: 2, row: set(['Voidwaker hilt', 'Voidwaker blade', 'Voidwaker gem']) },
   { id: 'hilts', mix: 'bosses', style: 'set', name: 'Four hilts', label: 'All four God Wars hilts', family: 'hilt', level: 3, row: set(HILTS) },
   { id: 'shards', mix: 'bosses', style: 'set', name: 'Godsword blade', label: 'All three godsword shards', family: 'godsword shard', level: 2, row: set(['Godsword shard 1', 'Godsword shard 2', 'Godsword shard 3']) },
   { id: 'each-dt2', mix: 'bosses', style: 'each', name: 'Every Desert Treasure II boss', label: 'kills of every Desert Treasure II boss', labelOne: 'kill of every Desert Treasure II boss', family: 'desert treasure', level: 3, amountIn: 'parts', row: each(DT2, ['Vardorvis', 'Duke Sucellus', 'The Leviathan', 'The Whisperer']), like: { ids: kc(...DT2), strong: 1, average: 1 } },
