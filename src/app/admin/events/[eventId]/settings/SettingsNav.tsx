@@ -1,7 +1,7 @@
 'use client';
 
 import ScrollStrip from '@/components/ScrollStrip';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import ClanLink, { useClanRelativePath } from '@/components/ClanLink';
@@ -16,7 +16,7 @@ import { useSettingsTab } from './SettingsTabs';
  * the page; arrows move, Enter opens, Esc closes. Opening a result goes to its tab and brings the
  * setting into view with a brief ring, so "where did it go" has an answer you can see.
  */
-export default function SettingsNav({ eventId, kind, tabs, boardParts = [], holder = false }: { eventId: number; kind: SettingsKind; tabs: TabInfo[]; boardParts?: BoardRulesPartInfo[]; /** May change settings, is no admin (eventSettingsTabs holderTabsFor). */ holder?: boolean }) {
+export default function SettingsNav({ eventId, kind, tabs, boardParts = [], holder = false, discord = false }: { eventId: number; kind: SettingsKind; tabs: TabInfo[]; boardParts?: BoardRulesPartInfo[]; /** May change settings, is no admin (eventSettingsTabs holderTabsFor). */ holder?: boolean; /** List the event's Discord page (a page of its own) after Chat. */ discord?: boolean }) {
   const router = useRouter();
   const pathname = useClanRelativePath();
   const [q, setQ] = useState('');
@@ -45,6 +45,9 @@ export default function SettingsNav({ eventId, kind, tabs, boardParts = [], hold
   // Which section shows (SettingsTabs): the list picks it, a search result or link opens it.
   const tabsCtx = useSettingsTab();
   const current = tabsCtx?.active ?? tabs[0]?.key;
+  // Discord sits after Chat, where people look for it.
+  const discordAfter = !discord ? null : tabs.some((t) => t.key === 'chat') ? 'chat' : tabs[tabs.length - 1]?.key;
+  const discordHref = `/admin/events/${eventId}/discord`;
 
   function go(href: string) {
     setOpen(false);
@@ -148,19 +151,25 @@ export default function SettingsNav({ eventId, kind, tabs, boardParts = [], hold
         {tabs.map((t) => {
           const active = current === t.key;
           return (
-            <a
-              key={t.key}
-              href={`#${sectionId(eventId, t.key)}`}
-              onClick={(e) => {
-                e.preventDefault();
-                jump(t.key);
-              }}
-              aria-current={active ? 'page' : undefined}
-              className={`relative whitespace-nowrap px-3 py-2.5 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center text-sm font-medium transition-colors ${active ? 'text-gold' : 'text-text-muted hover:text-foreground'}`}
-            >
-              {t.label}
-              {active && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-gold" aria-hidden />}
-            </a>
+            <Fragment key={t.key}>
+              <a
+                href={`#${sectionId(eventId, t.key)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  jump(t.key);
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`relative whitespace-nowrap px-3 py-2.5 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center text-sm font-medium transition-colors ${active ? 'text-gold' : 'text-text-muted hover:text-foreground'}`}
+              >
+                {t.label}
+                {active && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-gold" aria-hidden />}
+              </a>
+              {discordAfter === t.key && (
+                <ClanLink href={discordHref} className="whitespace-nowrap px-3 py-2.5 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center text-sm font-medium text-text-muted transition-colors hover:text-foreground">
+                  Discord
+                </ClanLink>
+              )}
+            </Fragment>
           );
         })}
         {/* One entry for the drawer on a phone's strip: its own headings name the parts. */}
@@ -184,18 +193,24 @@ export default function SettingsNav({ eventId, kind, tabs, boardParts = [], hold
           {tabs.map((t) => {
             const active = current === t.key;
             return (
-              <a
-                key={t.key}
-                href={`#${sectionId(eventId, t.key)}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  jump(t.key);
-                }}
-                aria-current={active ? 'page' : undefined}
-                className={`-ml-px border-l-2 py-1.5 pl-3 text-[13px] transition-colors ${active ? 'border-gold font-medium text-gold' : 'border-transparent text-text-muted hover:text-foreground'}`}
-              >
-                {t.label}
-              </a>
+              <Fragment key={t.key}>
+                <a
+                  href={`#${sectionId(eventId, t.key)}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    jump(t.key);
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={`-ml-px border-l-2 py-1.5 pl-3 text-[13px] transition-colors ${active ? 'border-gold font-medium text-gold' : 'border-transparent text-text-muted hover:text-foreground'}`}
+                >
+                  {t.label}
+                </a>
+                {discordAfter === t.key && (
+                  <ClanLink href={discordHref} className="-ml-px border-l-2 border-transparent py-1.5 pl-3 text-[13px] text-text-muted transition-colors hover:text-foreground">
+                    Discord
+                  </ClanLink>
+                )}
+              </Fragment>
             );
           })}
         </nav>
