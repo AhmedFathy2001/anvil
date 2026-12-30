@@ -317,12 +317,14 @@ export function withPick(slots: readonly Slot[], task: PoolTask, settings: Board
 
 /** What clans call things, for the search. "|" separates the names one stands for. */
 const SHORT: Record<string, string> = {
-  each: 'every', cox: 'chambers|every raid', tob: 'theatre|every raid', toa: 'tombs|every raid', cm: 'challenge mode', hmt: 'hard mode theatre|theatre of blood: hard', cg: 'corrupted gauntlet', gotr: 'rift',
+  each: 'every', cox: 'chambers|every raid', tob: 'theatre|every raid', toa: 'tombs|every raid', tfa: 'fractured archive|clears of every raid|raids of any kind', cm: 'challenge mode', hmt: 'hard mode theatre|theatre of blood: hard', cg: 'corrupted gauntlet', gotr: 'rift',
   lms: 'last man standing', ca: 'combat task', cas: 'combat task', rc: 'runecraft', gwd: 'god wars', dt2: 'desert treasure', dks: 'dagannoth', dk: 'dagannoth', clog: 'collection log', pk: 'player kill',
   pvp: 'player', wildy: 'wilderness|callisto', jad: 'jad|tzhaar', jads: 'tzhaar', zuk: 'zuk|inferno', tbow: 'twisted bow', corp: 'corporeal', kbd: 'king black', kq: 'kalphite', bandos: 'graardor', arma: 'armadyl|kreearra',
   sara: 'saradomin|zilyana', zammy: 'zamorak|tsutsaroth', wt: 'wintertodt', dwh: 'dragon warhammer', bcp: 'bandos chestplate', skilling: 'skill', colo: 'colosseum|sol heredit', bludgeon: 'bludgeon', whip: 'abyssal whip',
   sra: 'soulreaper', nox: 'noxious', hally: 'halberd', dhl: 'dragon hunter lance', zcb: 'zaryte crossbow', tsotd: 'toxic staff', gs: 'godsword',
 };
+/** Whether a word is short for something in this text (lower case, no apostrophes): "tfa", "tbow". */
+export const shortFor = (word: string, text: string) => Object.hasOwn(SHORT, word) && SHORT[word].split('|').some((x) => text.includes(x));
 /** Tasks matching what somebody typed: every word has to be there, the closest names first. */
 export function searchTasks(pool: readonly PoolTask[], query: string, limit = 8): PoolTask[] {
   const plain = (x: string) => x.toLowerCase().replace(/['’]/g, '');
@@ -332,7 +334,7 @@ export function searchTasks(pool: readonly PoolTask[], query: string, limit = 8)
   for (const t of pool) {
     const text = ` ${plain(`${t.label} ${t.groupName} ${t.kind === 'xp' ? 'xp skill' : ''}`)}`;
     const found = (w: string) => text.includes(` ${w}`) || (w.length > 3 && text.includes(w));
-    if (!words.every((w) => found(w) || (SHORT[w]?.split('|').some((x) => text.includes(x)) ?? false))) continue;
+    if (!words.every((w) => found(w) || shortFor(w, text))) continue;
     const name = plain(t.label);
     hits.push({ t, score: (words.some((w) => name.startsWith(w)) ? 0 : 2) + (t.kind === 'count' || t.kind === 'xp' ? 0 : 1) + (t.star ? 0 : 1) + name.split('(')[0].length / 200 });
   }

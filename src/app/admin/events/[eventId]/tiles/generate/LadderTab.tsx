@@ -6,8 +6,8 @@
 import { useEffect, useState } from 'react';
 import Input from '@/components/Input';
 import { amountText, DIFFICULTIES, hoursText, PACES, nextSeed, rowOf, setPoints, titleOf, deal, type Difficulty } from '@/lib/boardGen/deal';
-import { dealLadders, dropPay, extraPoints, groupLevel, groupPoints, groupSize, HOURS_A_DAY, huntHours, isLongShot, LADDER_KINDS, levelSplit, nextStep, pacedPool, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
-import { activePlayers, DEFAULT_TEAM, LENGTHS, MAX_TEAM } from '@/lib/boardGen/board';
+import { dealLadders, dropPay, extraPoints, groupLevel, groupPoints, groupSize, HOURS_A_DAY, huntHours, isLongShot, LADDER_KINDS, levelSplit, nextStep, pacedPool, partyFor, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
+import { activePlayers, DEFAULT_TEAM, LENGTHS, MAX_TEAM, shortFor } from '@/lib/boardGen/board';
 import type { GeneratorData, Pace } from '@/lib/boardGen/types';
 import { LEVELS, type ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
@@ -84,7 +84,10 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
     ? KIND_ORDER
     : [...new Set(groups.map(headingOf))].sort((a, b) => (a === 'Anywhere' ? 1 : b === 'Anywhere' ? -1 : by === 'level' ? LEVELS.findIndex((l) => l.name === b) - LEVELS.findIndex((l) => l.name === a) : a.localeCompare(b)));
   const q = query.trim().toLowerCase();
-  const hit = (g: LadderGroup) => !q || `${g.name} ${g.extras.flatMap((e) => [e.label, ...(e.pieces ?? []).map((p) => p.label)]).join(' ')}`.toLowerCase().includes(q);
+  const hit = (g: LadderGroup) => {
+    const text = `${g.name} ${g.task?.label ?? ''} ${g.extras.flatMap((e) => [e.label, ...(e.pieces ?? []).map((p) => p.label)]).join(' ')}`.toLowerCase().replace(/['’]/g, '');
+    return !q || text.includes(q.replace(/['’]/g, '')) || shortFor(q, text);
+  };
 
   const add = () => {
     const rows = [...groups]
@@ -100,6 +103,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
     const easier = shiftSteps(g, -1);
     const harder = shiftSteps(g, 1);
     const longer = nextStep(g, { ...settings, pace: state.pace }, 1.8);
+    const party = g.task ? partyFor(g.task, { ...settings, pace: state.pace }) : 1;
     const hasSteps = g.task != null && g.steps.length > 0;
     return (
       <div>
@@ -111,9 +115,10 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
             <LevelTag level={groupLevel(g)} />
           </div>
         </div>
+        {hasSteps && <p className="mb-2 text-xs text-text-muted">{party > 1 ? 'Everybody in the raid counts, so a full party gets there in fewer raids. ' : ''}Hours are everyone&rsquo;s added up. Each step pays for its new part only.</p>}
         <ul className="text-sm">
           {rungsOf(g).map((r, i) => (
-            <PanelRow key={r.n} title={titleOf(r)} sub={i ? `Adds ${hoursText(r.extra)}` : `Takes ${hoursText(r.extra)}`} points={r.points} onRemove={() => edit(g.group, { steps: g.steps.filter((n) => n !== r.n), lock: true })} />
+            <PanelRow key={r.n} title={titleOf(r)} sub={`${i ? `${hoursText(r.hours)} in all, ${hoursText(r.extra)} of it new` : `About ${hoursText(r.hours)}`}${party > 1 ? `. ${raidsText(r.n, party)}` : ''}`} points={r.points} onRemove={() => edit(g.group, { steps: g.steps.filter((n) => n !== r.n), lock: true })} />
           ))}
           {g.extras.map((t) => (
             <PanelRow
@@ -295,6 +300,11 @@ function PanelRow({ title, sub, points, onRemove }: { title: string; sub: string
   );
 }
 
+const raidsText = (n: number, party: number) => {
+  const raids = Math.ceil(n / party);
+  return raids === 1 ? `One raid with ${Math.min(n, party)} in it` : `${raids.toLocaleString('en')} raids with ${party} in each`;
+};
+
 const BANDS: [string, number, number][] = [['Under 1 h', 0, 1], ['1 to 3 h', 1, 3], ['3 to 8 h', 3, 8], ['Over 8 h', 8, Infinity]];
 
 function HuntFacts({ groups, total, points, days, team, pace, pay }: { groups: LadderGroup[]; total: number; points: number; days: number; team: number; pace: Pace; pay: number }) {
@@ -312,7 +322,7 @@ function HuntFacts({ groups, total, points, days, team, pace, pay }: { groups: L
         rows={[
           ['Tiles', total],
           ['Points', points.toLocaleString('en')],
-          ['All of it', `${Math.round(all).toLocaleString('en')} hours`],
+          ['All of it, everyone added up', `${Math.round(all).toLocaleString('en')} hours`],
           [`${playing < team ? `${playing} of ${team} playing` : `${team} players`}, ${HOURS_A_DAY[pace]} h a day`, `about ${Math.min(100, Math.round((huntHours({ team, days, pace }) / all) * 100))}% of it`],
           ['Most points in one place', `${top.name}, ${((groupPoints(top, pay) / points) * 100).toFixed(1)}%`],
           ['Long shots, in red', sum(groups.map((g) => g.extras.filter((t) => isLongShot(t, days)).length))],

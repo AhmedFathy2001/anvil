@@ -100,7 +100,7 @@ export function LevelGuide({ pool }: { pool: readonly PoolTask[] }) {
   return (
     <div className="space-y-3 rounded-xl border border-card-border bg-brown-dark p-4">
       <p className="max-w-[70ch] text-sm text-text-muted">
-        Hours say how long something takes. The tier says how few people can do it, so Hard Mode Theatre and an awakened boss sit above the normal ones. Points use both, and a fight that takes a lot of learning pays for that on top, however quickly it is over.
+        Hours say how long something takes. The tier says how few people can do it, so Hard Mode Theatre and an awakened boss sit above the normal ones. Points use both, and a fight that takes a lot of learning pays for that on top, however quickly it is over. A long grind pays more than a short one, but not in step with the hours: ten hours pay about four times one hour.
       </p>
       {[...LEVELS].reverse().map((l) => {
         const names = [...new Set(pool.filter((t) => t.level === l.level && t.star && (t.kind === 'count' || t.kind === 'feat')).map((t) => t.groupName))].sort();
@@ -108,7 +108,7 @@ export function LevelGuide({ pool }: { pool: readonly PoolTask[] }) {
           <div key={l.level} className="border-t border-card-border-soft pt-3 text-sm sm:grid sm:grid-cols-[190px_minmax(0,1fr)] sm:gap-4">
             <p>
               <LevelTag level={l.level} />
-              <span className="mt-1 block text-xs text-text-muted">An hour pays {l.multiplier}x, never under {l.minPoints} points</span>
+              <span className="mt-1 block text-xs text-text-muted">The same time pays {l.multiplier}x, never under {l.minPoints} points</span>
             </p>
             <p className="mt-2 leading-6 sm:mt-0">{names.join(', ')}{l.level === 1 ? ', every skill' : ''}</p>
           </div>
