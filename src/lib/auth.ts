@@ -9,6 +9,7 @@ import { atLeast, hasPlatformRole, holdsModeratorTier, type ClanRole } from '@/l
 import { LAB_DUMMY_LOGIN } from '@/lib/labRules';
 import { clanGrant } from '@/lib/clanGrants';
 import { cohostBoardEventIds, grantedCohostedEventIds, settingsEventIdsForUser } from '@/lib/eventEditors';
+import { settingsClosed } from '@/lib/eventSettingsAccess';
 import { liveActAs } from '@/lib/actAs';
 import { currentClan } from '@/lib/clanContext';
 import crypto from 'crypto';
@@ -527,6 +528,18 @@ export async function verifyEventSettings(eventId: number): Promise<UserPayload 
   if (user.settingsScope === 'all') return user;
   const clan = await currentClan();
   return clan && (await settingsEventIdsForUser(user.userId, clan.id)).includes(eventId) ? user : null;
+}
+
+/**
+ * To SAVE one of the settings that has a route of its own (chat, rules, sign-up form, auto-enrol):
+ * verifyEventSettings, and once the event is over only an admin, as lib/eventSettingsAccess says for the rest.
+ */
+export async function verifyEventSettingsSave(eventId: number): Promise<UserPayload | null> {
+  const user = await verifyEventSettings(eventId);
+  if (!user || (await verifyAdmin())) return user;
+  // clan-scope: global -- two dates decide a refusal; the caller ties the event to its clan (lib/eventScope).
+  const event = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { endDate: true, forceEndedAt: true } });
+  return event && !settingsClosed(event, Date.now()) ? user : null;
 }
 
 export async function verifyAdminOrModerator(): Promise<UserPayload | null> {

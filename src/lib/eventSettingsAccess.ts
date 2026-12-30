@@ -39,6 +39,11 @@ export interface SettingsTarget {
   rules: string | null;
 }
 
+/** Over: from then on the settings are an admin's, bar the look. */
+export function settingsClosed(event: Pick<SettingsTarget, 'endDate' | 'forceEndedAt'>, nowMs: number): boolean {
+  return !!event.forceEndedAt || (parseStamp(event.endDate) ?? Infinity) <= nowMs;
+}
+
 export type SettingsVerdict = { ok: true; body: Record<string, unknown> } | { ok: false; error: string };
 
 const no = (error: string): SettingsVerdict => ({ ok: false, error });
@@ -62,15 +67,17 @@ export function settingsChangeFor(raw: unknown, event: SettingsTarget, nowMs: nu
   for (const key of DATES) {
     if (!(key in body) || body[key] === null) continue;
     const ms = at(body[key]);
-    if (ms === null) return no('That date is not valid.');
-    body[key] = new Date(ms).toISOString();
+    const iso = ms === null ? '' : new Date(ms).toISOString();
+    // Stored dates are compared as text, and a year past 9999 ("+010000-…") sorts before every other.
+    if (!/^\d{4}-/.test(iso)) return no('That date is not valid.');
+    body[key] = iso;
   }
   for (const key of ['startDate', 'endDate'] as const) {
     if (key in body && at(body[key]) === at(event[key]) && (body[key] === null) === (event[key] === null)) delete body[key];
   }
 
   const started = past(event.startDate);
-  if (event.forceEndedAt || past(event.endDate)) {
+  if (settingsClosed(event, nowMs)) {
     if (Object.keys(body).some((k) => !LOOK_FIELDS.includes(k))) return no('This event is over. Only an admin can change how it was set up.');
   }
   if ('startDate' in body) {

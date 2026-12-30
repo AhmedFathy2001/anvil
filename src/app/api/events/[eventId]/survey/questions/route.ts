@@ -3,7 +3,7 @@ import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { surveyQuestions, events } from '@/db/schema';
 import { and, eq, inArray } from 'drizzle-orm';
-import { verifyAdmin, verifyEventSettings } from '@/lib/auth';
+import { verifyAdmin, verifyEventSettings, verifyEventSettingsSave } from '@/lib/auth';
 import {
   SURVEY_QUESTION_TYPES,
   isChoiceType,
@@ -27,8 +27,8 @@ async function loadOrdered(eventId: number, stage: SurveyStage) {
 }
 
 /** The sign-up form's questions are an event setting (lib/eventSettingsAccess); the survey after it is an admin's. */
-async function mayWrite(eventId: number, stage: ReturnType<typeof toSurveyStage>): Promise<boolean> {
-  return (await verifyAdmin()) || (stage === 'signup' && !!(await verifyEventSettings(eventId)));
+async function mayUse(eventId: number, stage: SurveyStage, verify = verifyEventSettings): Promise<boolean> {
+  return (await verifyAdmin()) || (stage === 'signup' && !!(await verify(eventId)));
 }
 
 export async function GET(
@@ -41,7 +41,7 @@ export async function GET(
   const { eventId } = await params;
   const eId = parseInt(eventId, 10);
   const stage = toSurveyStage(new URL(request.url).searchParams.get('stage'));
-  if (!(await mayWrite(eId, stage))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!(await mayUse(eId, stage))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   // Whose event is this? Ids are global and this one came from the URL.
   if (!(await eventForRequest(request, eId))) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -70,7 +70,7 @@ export async function PUT(
   // THE SAVE DELETES WHAT IS MISSING, so an unstaged save would take the other form's questions with
   // it. Every read, write and delete below is scoped to this one.
   const stage = toSurveyStage(body?.stage);
-  if (!(await mayWrite(eId, stage))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!(await mayUse(eId, stage, verifyEventSettingsSave))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   // Whose event is this? Ids are global and this one came from the URL.
   if (!(await eventForRequest(request, eId))) {

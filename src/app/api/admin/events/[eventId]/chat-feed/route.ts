@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { hosts, events } from '@/db/schema';
-import { verifyEventSettings } from '@/lib/auth';
+import { verifyEventSettings, verifyEventSettingsSave } from '@/lib/auth';
 import { auditEventChatSetting, auditTeamChatsPrivate, forgetChatTag, platformChatOn, setEventChat, setEventChatPaused } from '@/lib/eventChat';
 import { chatTagOf, cleanChatTag, CHAT_TAG_MAX } from '@/lib/eventChatRules';
 import { mergeEventRulesPatch, parseEventRules, validateEventRules } from '@/lib/eventRules';
@@ -19,10 +19,10 @@ import { refusePractice } from '@/lib/practiceGuard';
 // team's chat" (events.rules teamChatsPrivate; lib/eventChatRules readsEveryTeam). Every change is
 // audit-logged: chat on/off, the feed, the tag and the privacy switch here, the pause in setEventChatPaused.
 
-async function scope(raw: string) {
+async function scope(raw: string, verify = verifyEventSettings) {
   const eventId = Number(raw);
   if (!Number.isInteger(eventId)) return null;
-  const session = await verifyEventSettings(eventId);
+  const session = await verify(eventId);
   if (!session) return 'forbidden' as const;
   const clan = await requireClan();
   const event = await eventInClan(clan.id, eventId);
@@ -68,7 +68,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ even
   // A practice board (lib/practice) has none of this (lib/practiceGuard).
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
-  const s = await scope((await params).eventId);
+  const s = await scope((await params).eventId, verifyEventSettingsSave);
   if (s === 'forbidden') return NextResponse.json({ error: 'Admins only' }, { status: 403 });
   if (!s) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const body = await request.json().catch(() => null);

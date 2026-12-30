@@ -44,7 +44,7 @@ test('money, co-hosts, the type, and starting or ending it stay with an admin', 
 
 test('a date is saved as the instant that was checked, and one that cannot be read is refused', () => {
   for (const key of ['startDate', 'endDate', 'tilesRevealAt', 'signupOpensAt', 'signupDeadline', 'captainSelectionDeadline']) {
-    for (const bad of ['Tue, 05 Jan 2027 12:00:00 GMT', 'soon', '', 0, 1767960000000, true, ['2027-01-05'], {}]) {
+    for (const bad of ['Tue, 05 Jan 2027 12:00:00 GMT', 'soon', '+010000-01-01T00:00:00Z', '-000001-01-01T00:00:00Z', '', 0, 1767960000000, true, ['2027-01-05'], {}]) {
       assert.equal(ok({ [key]: bad }), false, `${key} ${JSON.stringify(bad)}`);
     }
   }

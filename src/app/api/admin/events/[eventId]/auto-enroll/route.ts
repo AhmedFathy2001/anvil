@@ -4,7 +4,7 @@ import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { events } from '@/db/schema';
 import { eq } from 'drizzle-orm';
-import { verifyEventSettings } from '@/lib/auth';
+import { verifyEventSettings, verifyEventSettingsSave } from '@/lib/auth';
 import {
   autoEnrollActivePluginMembers,
   listEligiblePluginMembers,
@@ -58,7 +58,7 @@ export async function POST(
   const { eventId } = await params;
   const id = parseInt(eventId, 10);
   // An admin, or whoever holds this event's settings (lib/eventSettingsAccess): this is one of them.
-  if (!(await verifyEventSettings(id))) {
+  if (!(await verifyEventSettingsSave(id))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   // Whose event is this? Ids are global and this one came from the URL.

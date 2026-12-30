@@ -66,7 +66,7 @@ before(async () => {
   host = h.id;
   guestClan = g.id;
   const people: [string, number | null, string][] = [
-    ['admin', host, 'admin'], ['mod', host, 'moderator'], ['every', host, 'member'], ['one', host, 'member'], ['tiler', host, 'member'], ['scoped', host, 'member'],
+    ['admin', host, 'admin'], ['boss', host, 'admin'], ['owner', host, 'owner'], ['mod', host, 'moderator'], ['every', host, 'member'], ['one', host, 'member'], ['tiler', host, 'member'], ['scoped', host, 'member'],
     ['coMod', guestClan, 'moderator'], ['coTreasurer', guestClan, 'treasurer'], ['coTiler', guestClan, 'member'], ['outsider', null, ''],
   ];
   for (const [name, clanId, role] of people) {
@@ -134,6 +134,24 @@ test('the settings with their own routes follow the same say', async () => {
   }
 });
 
+test('once it is over, the settings with their own routes are an admin\'s to save', async () => {
+  const load = async (path: string) => (await import(`../src/app/api/${path}/route.ts`)) as Record<string, unknown>;
+  const [C] = await db.insert(s.events).values({ clanId: host, name: 'Over', boardSize: 3, startDate: '2026-01-01T00:00:00.000Z', endDate: '2026-01-08T00:00:00.000Z' }).returning();
+  const p = { eventId: String(C.id) };
+  const saves: [string, string, unknown][] = [
+    ['admin/events/[eventId]/rulebook', 'PATCH', { rulebook: 'x' }],
+    ['admin/events/[eventId]/signup-fields', 'PATCH', { fields: { bosses: false } }],
+    ['admin/events/[eventId]/chat-feed', 'PUT', { staffReadTeamChats: true }],
+    ['admin/events/[eventId]/auto-enroll', 'POST', { late: true }],
+    ['events/[eventId]/survey/questions', 'PUT', { stage: 'signup', questions: [] }],
+  ];
+  for (const [path, method, body] of saves) {
+    const handler = (await load(path))[method];
+    assert.ok([401, 403].includes((await call(handler, 'every', method, p, body)).status), path);
+    if (!path.endsWith('auto-enroll')) assert.equal((await call(handler, 'admin', method, p, body)).status, 200, path);
+  }
+});
+
 test('one event: that one and no other, beside tiles or without them', async () => {
   const editors = await import('../src/app/api/events/[eventId]/editors/route.ts');
   const give = (who: string, role: string) => call(editors.POST, 'admin', 'POST', { eventId: String(A) }, { userId: users[who], role });
@@ -149,7 +167,12 @@ test('one event: that one and no other, beside tiles or without them', async () 
   // Ticking every event's settings leaves their tiles on the one board they had.
   assert.equal((await tick('scoped', { canEditSettings: true })).status, 200);
   assert.equal((await staffRow('scoped'))?.editorScope, 'assigned');
+  assert.equal((await staffRow('scoped'))?.canEditTiles, false);
   await tick('scoped', { canEditSettings: false });
+  // An admin's reach comes from the role: ticking this does not leave them the tiles after a demotion.
+  assert.equal((await tick('boss', { canEditSettings: true }, 'owner')).status, 200);
+  const boss = await staffRow('boss');
+  assert.deepEqual([boss?.role, boss?.canEditTiles, boss?.canEditSettings], ['admin', false, true]);
 
   // Taken back, it stops.
   const gone = await call(editors.DELETE, 'admin', 'DELETE', { eventId: String(A) }, undefined, `?userId=${users.one}&role=settings`);

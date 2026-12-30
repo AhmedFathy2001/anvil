@@ -104,8 +104,9 @@ export async function PUT(
     const nextGuides =
       canEditGuides !== undefined ? canEditGuides === true : existingRow?.canEditGuides === true;
     const nextSettings = canEditSettings !== undefined ? canEditSettings === true : existingRow?.canEditSettings === true;
-    // Event settings leave tile reach alone: ticking them must not widen a one-board editor to every board.
-    const widens = role !== undefined || canEditTiles !== undefined || canEditGuides !== undefined || canCreateEvents !== undefined;
+    // Event settings alone change nothing else: the rest here is partly worked out from the role and the
+    // one-board jobs, and saving that would leave a one-board editor every board's tiles for good.
+    const more = role !== undefined || canEditTiles !== undefined || canEditGuides !== undefined || canCreateEvents !== undefined;
     await db
       .insert(clanStaff)
       .values({
@@ -122,7 +123,10 @@ export async function PUT(
       })
       .onConflictDoUpdate({
         target: [clanStaff.clanId, clanStaff.userId],
-        set: { role: nextRole, canEditTiles: nextCanEdit, canEditGuides: nextGuides, canCreateEvents: nextCreate, canEditSettings: nextSettings, ...(widens ? { editorScope: 'all' } : {}) },
+        set: {
+          canEditSettings: nextSettings,
+          ...(more ? { role: nextRole, canEditTiles: nextCanEdit, canEditGuides: nextGuides, canCreateEvents: nextCreate, editorScope: 'all' } : {}),
+        },
       });
   }
 
