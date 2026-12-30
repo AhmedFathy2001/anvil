@@ -34,9 +34,9 @@ function gp(n: number): string {
 }
 
 const STATUS: Record<string, { label: string; cls: string }> = {
-  pending: { label: 'invited · pending', cls: 'text-text-muted border-card-border' },
-  accepted: { label: 'co-hosting', cls: 'text-accent-green-light border-accent-green/40 bg-accent-green/10' },
-  declined: { label: 'declined', cls: 'text-accent-red border-accent-red/40' },
+  pending: { label: 'Invited, no answer yet', cls: 'text-text-muted border-card-border' },
+  accepted: { label: 'Co-hosting', cls: 'text-accent-green-light border-accent-green/40 bg-accent-green/10' },
+  declined: { label: 'Declined', cls: 'text-accent-red border-accent-red/40' },
 };
 
 
@@ -68,6 +68,7 @@ export default function CoHostPanel({
   const [cashPolicy, setCashPolicy] = useState(initialCashPolicy);
   const [boardDraft, setBoardDraft] = useState<Record<number, BoardAccess>>({});
   const [settlement, setSettlement] = useState(initialSettlement);
+  // Custom is a choice of its own: picked, its four fields stay whatever they are set to, until a preset is picked.
   const [customOpen, setCustomOpen] = useState<Record<number, boolean>>({});
   const [pickedClan, setPickedClan] = useState<PickedClan | null>(null);
   const { confirm } = useDialog();
@@ -104,6 +105,7 @@ export default function CoHostPanel({
         await patch({ cohostId: c.id, boardAccess: boardDraft[c.id] });
       }
       setBoardDraft({});
+      setCustomOpen({});
       // The settlement table is computed under the saved policy — re-read it.
       await refresh();
       setSavedNote(true);
@@ -120,6 +122,7 @@ export default function CoHostPanel({
   function discard() {
     setCashPolicy(savedCash);
     setBoardDraft({});
+    setCustomOpen({});
     setError(null);
   }
 
@@ -226,32 +229,31 @@ export default function CoHostPanel({
                 </div>
                 {c.status !== 'declined' && (() => {
                   const access = boardAccess(c);
-                  const preset = ACCESS_PRESETS.find((p) => sameAccess(p.access, access))?.id ?? 'custom';
+                  const preset = customOpen[c.id] ? 'custom' : (ACCESS_PRESETS.find((p) => sameAccess(p.access, access))?.id ?? 'custom');
                   const set = (next: BoardAccess) => setBoardDraft((d) => ({ ...d, [c.id]: next }));
                   return (
                     <div className="mt-2 ml-11 space-y-2 text-[12.5px]">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">Tiles</span>
                         <Select
-                          className="w-72"
+                          className="w-full sm:w-96"
                           value={preset}
                           ariaLabel={`What ${c.clanName} may do with the tiles`}
                           options={[...ACCESS_PRESETS.map((p) => ({ value: p.id, label: p.label })), { value: 'custom', label: 'Custom…' }]}
                           onChange={(v) => {
                             const p = ACCESS_PRESETS.find((x) => x.id === v);
                             if (p) set({ ...p.access });
-                            else set({ ...access });
-                            if (v === 'custom') setCustomOpen((o) => ({ ...o, [c.id]: true }));
+                            setCustomOpen((o) => ({ ...o, [c.id]: !p }));
                           }}
                         />
                       </div>
-                      {(preset === 'custom' || customOpen[c.id]) && (
-                        <div className="grid gap-2 sm:grid-cols-2">
+                      {preset === 'custom' && (
+                        <div className="grid gap-x-6 gap-y-2 2xl:grid-cols-2">
                           {TILE_ACTIONS.map((a) => (
-                            <label key={a} className="flex items-center justify-between gap-2 text-text-muted">
+                            <label key={a} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-text-muted">
                               {ACTION_LABEL[a]}
                               <Select
-                                className="w-40"
+                                className="w-40 max-w-full"
                                 value={access[a]}
                                 ariaLabel={`${ACTION_LABEL[a]}: who`}
                                 options={[
@@ -259,7 +261,10 @@ export default function CoHostPanel({
                                   { value: 'staff', label: 'Their staff' },
                                   ...(a === 'suggest' ? [{ value: 'players', label: 'Any of their players' }] : []),
                                 ]}
-                                onChange={(v) => set({ ...access, [a]: v as AccessWho })}
+                                onChange={(v) => {
+                                  set({ ...access, [a]: v as AccessWho });
+                                  setCustomOpen((o) => ({ ...o, [c.id]: true }));
+                                }}
                               />
                             </label>
                           ))}
@@ -291,8 +296,9 @@ export default function CoHostPanel({
       </div>
       {error && <p className="px-5 pb-3 text-[12.5px] text-accent-red">{error}</p>}
       <p className="px-5 pb-4 text-[12px] text-text-muted">
-        On accept, the clan gets its own team here and its staff can run it — roster, proof, their
-        players’ fees. Subs, the board and the payout stay yours.
+        Once they accept, their clan gets its own team here. Their staff put their members on it, answer their members&rsquo;
+        sign-ups and check their proof{cashPolicy === 'host-holds' ? '' : ', and collect their fees'}. The board, the draft and{' '}
+        {cashPolicy === 'each-settles' ? 'your own winners' : cashPolicy === 'host-holds' ? 'all the money' : 'the payouts'} stay yours.
       </p>
 
       {/* Who holds the cash */}
