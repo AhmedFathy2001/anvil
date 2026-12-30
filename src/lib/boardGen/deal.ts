@@ -1,8 +1,9 @@
 // What both generators share: seeded luck, round amounts, and turning a dealt tile into a title, a price
 // and the row the importer stores. Pure and small: the browser runs it on every tap.
 
-import { ALL_BONUS, levelPoints, priceTogether, roundPoints } from '@/lib/contentLevels';
+import { ALL_BONUS, levelPoints, priceTogether, roundPoints, XP_RATE } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
+import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import type { DealtTile, Pace, PoolTask } from './types';
 
 export type Difficulty = 'easy' | 'mid' | 'hard';
@@ -86,12 +87,17 @@ export function setPoints(t: PoolTask, pay = DROP_PAY): { pieces: number[]; bonu
 /** How many bosses or raids a count asks for, all of them needed. */
 export const partsOf = (t: PoolTask) => (t.amountIn === 'parts' ? (t.row.parts?.length ?? 1) : 1);
 
+/** XP pays more for its time than the easy bosses at its level. */
+export const rateOf = (t: PoolTask) => (t.kind === 'xp' ? XP_RATE : 1);
+
 /** A clan's own task keeps the points the clan gave it. */
-export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || setPoints(t.task)?.total || levelPoints(t.task.hours * t.n, t.task.level, true, t.task.skill, partsOf(t.task));
+export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || setPoints(t.task)?.total || levelPoints(t.task.hours * t.n, t.task.level, true, t.task.skill, partsOf(t.task), rateOf(t.task));
 
 /** The row the tile importer stores. `points` only on a board that scores them. */
 export function rowOf(t: DealtTile, points: number | null, pay?: number): TileCsvRow {
-  const { row, kind, amountIn = 'stat' } = t.task;
+  const { row, kind, amountIn = 'stat', level } = t.task;
+  // How hard it is travels with it, so a hard tile that pays little still reads as hard. A clan's own keeps its own.
+  const tier = points != null && kind !== 'own' ? { tier: DEFAULT_TIER_BANDS[level - 1].key } : {};
   const goal: TileCsvRow = {};
   if (kind === 'xp') goal.statGoal = t.n * 1000;
   if (kind === 'count') {
@@ -104,8 +110,19 @@ export function rowOf(t: DealtTile, points: number | null, pay?: number): TileCs
   }
   // A set's own points are its bonus; the pieces carry theirs.
   const set = points != null ? setPoints(t.task, pay) : null;
-  if (set) return { ...row, label: titleOf(t), points: set.bonus, parts: row.parts?.map((p, i) => ({ ...p, points: set.pieces[i] })) };
-  return { ...row, ...goal, label: titleOf(t), ...(points != null ? { points } : {}) };
+  if (set) return { ...row, label: titleOf(t), points: set.bonus, ...tier, parts: row.parts?.map((p, i) => ({ ...p, points: set.pieces[i] })) };
+  return { ...row, ...goal, label: titleOf(t), ...(points != null ? { points, ...tier } : {}) };
+}
+
+/** A clan with tiers of its own: Anvil's six fall onto them in order, easiest to hardest. */
+export function toClanTiers(rows: TileCsvRow[], bands: readonly Pick<TierBand, 'key' | 'min'>[]): TileCsvRow[] {
+  const keys = [...bands].sort((a, b) => a.min - b.min).map((b) => b.key);
+  const six = DEFAULT_TIER_BANDS.map((b) => b.key);
+  if (!keys.length || six.every((k) => keys.includes(k))) return rows;
+  return rows.map((r) => {
+    const i = six.indexOf(r.tier ?? '');
+    return i < 0 ? r : { ...r, tier: keys[Math.round((i / (six.length - 1)) * (keys.length - 1))] };
+  });
 }
 
 export function hoursText(h: number): string {

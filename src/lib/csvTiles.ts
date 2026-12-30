@@ -158,6 +158,8 @@ export interface TileCsvRow {
   tileType?: string;
   requiredAmount?: number | null;
   points?: number | null;
+  /** The tile's own tier (a band key). On the object row only: a sheet has no column for it. */
+  tier?: string | null;
   effortConfig?: TileEffortConfig | null;
   category?: string | null;
   optional?: boolean;
@@ -771,6 +773,7 @@ export function tileToCsvRow(t: Tile): TileCsvRow {
   }
   const effort = parseTileEffortConfig(t.effortConfig);
   if (effort) row.effortConfig = effort;
+  if (t.tier) row.tier = t.tier;
   // Capped counters and combos (lib/tileCaps, lib/combo) have no spreadsheet column; the object row
   // carries them so the library and the importer round-trip them whole — a combo with its parts.
   const caps = parseCapBy(t.capBy);

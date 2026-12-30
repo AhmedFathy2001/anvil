@@ -25,12 +25,14 @@ import { DEFAULT_EVENT_RULES, boardTiles, isMissionTile, visibleTiles, type Even
 import { tileWeight } from '@/lib/utils';
 import { isBranchingRoute, raceGraph, teamRoute } from '@/lib/raceRoutes';
 import { scoresPieces } from '@/lib/combo';
-import { DEFAULT_TIER_BANDS, tileTierKey, type TierBand } from '@/lib/tileFilter';
+import { DEFAULT_TIER_BANDS, tierOr, type TierBand } from '@/lib/tileFilter';
 
 /** The tile fields scoring reads. A superset of this (the full row) is always fine to pass. */
 export interface ScoringTile {
   id: number;
   points?: number | null;
+  /** The tile's own tier (a band key); null reads it from the points. */
+  tier?: string | null;
   optional?: number | boolean | null;
   mission?: number | boolean | null;
   /**
@@ -147,6 +149,7 @@ function partsByCombo(tiles: readonly ScoringTile[]): Map<number, ScoringTile[]>
  */
 /** What {@link tileFullPoints} reads: any tile row, nested parts or not. */
 export interface PointsTile {
+  tier?: string | null;
   points?: number | null;
   tileType?: string | null;
   comboRule?: unknown;
@@ -162,12 +165,17 @@ export function tileFullPoints(tile: PointsTile, parts?: readonly PointsPart[]):
 }
 
 /**
- * The points a tile's TIER is read from (lib/tileFilter tileTierKey): a "Score each piece" combo's
+ * The points a tile's TIER is read from when it has none of its own: a "Score each piece" combo's
  * whole value, else the tile's own points (null stays null, the band floor). Every tier filter and
  * the tier bonuses read this, so a set sits in one tier everywhere.
  */
 export function tierPointsOf(tile: PointsTile, parts?: readonly PointsPart[]): number | null | undefined {
   return scoresPieces(tile) ? tileFullPoints(tile, parts) : tile.points;
+}
+
+/** The tier a tile sits in: its own, else the one its full points fall in. The one way to ask. */
+export function tierKeyOf(tile: PointsTile, bands: TierBand[], parts?: readonly PointsPart[]): string | null {
+  return tierOr(tile.tier, tierPointsOf(tile, parts), bands);
 }
 
 /**
@@ -194,8 +202,7 @@ function boardScope(scoringMode: string | null | undefined, rules: EventRules, t
 }
 
 /**
- * Each tier's bonus for one team. Tier = the clan's band for the tile's full points (a combo counts
- * once, in the tier of its total). Missions and combo parts are never board tiles, so never count;
+ * Each tier's bonus for one team. Tier = {@link tierKeyOf} (a combo counts once). Missions and combo parts are never board tiles, so never count;
  * on a reveal-policy board only drawn tiles count. A tier with no tiles has no line and never pays.
  */
 function tierLines(
@@ -211,7 +218,7 @@ function tierLines(
   // real policy in `tierBonusReveal`, so its tiers still match the scoreboard's.
   const policy = rules.tierBonusReveal ?? rules.revealPolicy;
   const tierBoard = policy !== 'all' ? visibleTiles({ ...rules, revealPolicy: policy }, scope.scoredBoard) : scope.scoredBoard;
-  const tierOf = new Map(tierBoard.map((t) => [t.id, tileTierKey(tierPointsOf(t, scope.parts.get(t.id) ?? []), bands)]));
+  const tierOf = new Map(tierBoard.map((t) => [t.id, tierKeyOf(t, bands, scope.parts.get(t.id) ?? [])]));
   const out: TierBonusLine[] = [];
   for (const band of [...bands].sort((a, b) => a.min - b.min)) {
     const bonus = cfg[band.key] ?? 0;

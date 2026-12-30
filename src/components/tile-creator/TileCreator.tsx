@@ -219,7 +219,7 @@ export default function TileCreator(props: TileCreatorProps) {
     return <CoursesStep seed={screen.candidate?.seed} amount={screen.candidate?.amount ?? null} onBack={back} onNext={pick} />;
   }
   if (screen.name === 'items') {
-    return <ItemStep seed={screen.candidate?.seed} amount={screen.candidate?.amount ?? null} onBack={back} onNext={pick} />;
+    return <ItemStep seed={screen.candidate?.seed} amount={screen.candidate?.amount ?? null} pointsMode={pointsMode} onBack={back} onNext={pick} />;
   }
   if (screen.name === 'clog') {
     return <ClogStep seed={screen.candidate?.seed?.clog} amount={screen.candidate?.amount ?? null} onBack={back} onNext={pick} />;

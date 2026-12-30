@@ -394,6 +394,8 @@ export interface EventRules {
    * board progress never reads past 100%. Absent or empty (the default): no tier bonuses.
    */
   tierBonus?: Record<string, number>;
+  /** The tier bonuses the host switched off: their numbers, kept for when they go back on. Never paid. */
+  tierBonusOff?: Record<string, number>;
   /**
    * Never stored (parseEventRules drops it): set only by {@link tierBonusOnlyRules}, so a surface that
    * scores without reveal narrowing still counts only revealed tiles toward a tier, like the scoreboard.
@@ -814,6 +816,7 @@ export function parseEventRules(raw: string | null | undefined): EventRules {
     ...(parseSnakes(obj.snakes) ? { snakes: parseSnakes(obj.snakes)! } : {}),
     ...(parseRegionUnlocks(obj.regionUnlocks) ? { regionUnlocks: parseRegionUnlocks(obj.regionUnlocks)! } : {}),
     ...(Object.keys(parseTierBonus(obj.tierBonus)).length ? { tierBonus: parseTierBonus(obj.tierBonus) } : {}),
+    ...(Object.keys(parseTierBonus(obj.tierBonusOff)).length ? { tierBonusOff: parseTierBonus(obj.tierBonusOff) } : {}),
   };
 }
 
@@ -1076,6 +1079,7 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
     !canonical.snakes &&
     !canonical.regionUnlocks &&
     canonical.tierBonus == null &&
+    canonical.tierBonusOff == null &&
     // WITHOUT THIS the toggles are wiped by any other rules edit. "Default" here means "storing
     // nothing loses nothing", and a board that has switched a sign-up section on or off has said
     // something that null cannot hold — so it has to be asked about like every other key.

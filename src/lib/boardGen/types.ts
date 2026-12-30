@@ -128,6 +128,8 @@ export interface GeneratorData {
   /** Grid shape for a bingo; null on lists and races. */
   grid: { rows: number; cols: number } | null;
   pointsMode: boolean;
+  /** The clan's difficulty tiers. */
+  tiers: { key: string; min: number }[];
   /** Most tiles that can still be added: the blanks, plus room to grow where the board can. */
   room: number;
   /** Length in days; null when the event has no dates yet. */

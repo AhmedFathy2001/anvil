@@ -17,7 +17,7 @@ import { eventForPluginRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { events, tiles, teams, completions, submissions, eventParticipants } from '@/db/schema';
 import { comboRuleLead, comboSentence, comboWeightOf, isComboTile, parseComboRule, partsByParent, scoresPieces, withoutParts } from '@/lib/combo';
-import { tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
+import { tierBonusStatus, tierBonusText, tierKeyOf, tileFullPoints } from '@/lib/boardScoring';
 
 /** "Each piece scores its own points: A 10, B 20. Set bonus +50 when the set is done." */
 function piecesSentence(pieces: { label: string; points: number | null }[], bonus: number): string {
@@ -29,7 +29,6 @@ import { isIndividualMode } from '@/lib/statTracking';
 import { eq, inArray, and, sql } from 'drizzle-orm';
 import { verifyPluginToken, verifyPluginTokenForEvent, verifyPluginTokenUser, resolvePluginClan, pluginRsnHintOnly } from '@/lib/auth';
 import { getTierBands } from '@/lib/pluginConfig';
-import { tileTierKey } from '@/lib/tileFilter';
 import { jsonWithEtag } from '@/lib/httpEtag';
 import { notableItemFor, bossItemForStatKey } from '@/lib/tileIcons';
 import { lapUnitNoun } from '@/lib/constants';
@@ -629,7 +628,7 @@ export async function buildBoard(
     tiles: sortedTiles.map((t, index) => {
       // A "Score each piece" set (lib/combo) sits in the tier of its whole value, and is worth it.
       const pieces = event.scoringMode === 'points' && scoresPieces(t) ? partsOf.get(t.id) ?? [] : null;
-      const tierKey = tileTierKey(tierPointsOf(t, partsOf.get(t.id) ?? []), tierBands);
+      const tierKey = tierKeyOf(t, tierBands, partsOf.get(t.id) ?? []);
       // Compound tiles carry several distinct items; surface the per-item breakdown so the plugin's
       // detail page can render the whole set like the website (progress is 0 in read-only preview).
       let itemRequirements:

@@ -147,7 +147,7 @@ export function rowsForLibrary(eventTiles: Tile[]): TileCsvRow[] {
  * what staff review is exactly what gets written.
  */
 const NUM_KEYS = ['requiredAmount', 'points', 'statGoal', 'timeThresholdSeconds', 'setsRequired', 'perKillCap', 'coopMinMembers'] as const;
-const STR_KEYS = ['description', 'tileType', 'category', 'trackedStat', 'statType', 'statBasis', 'timedActivity', 'groupMode', 'countMode', 'coopCredit'] as const;
+const STR_KEYS = ['description', 'tileType', 'category', 'tier', 'trackedStat', 'statType', 'statBasis', 'timedActivity', 'groupMode', 'countMode', 'coopCredit'] as const;
 export function sanitizeRows(input: unknown, opts: { mode: EventMode; boardSize: number }): TileCsvRow[] {
   if (!Array.isArray(input)) throw new Error('Tiles must be a list.');
   if (opts.mode === 'classic' ? input.length !== opts.boardSize * opts.boardSize : input.length < 1 || input.length > 200) {

@@ -135,6 +135,22 @@ export function huntSets(pool: readonly PoolTask[], opts: { ratesOverride?: unkn
   return out;
 }
 
+/** The pool with these sets in it, in place of the same thing as one all-or-nothing tile. */
+export function withSets(pool: readonly PoolTask[], sets: readonly PoolTask[]): PoolTask[] {
+  // A fight on its own still makes a fine tile, so only the whole builds go; `covers` keeps the two apart.
+  const same = new Set(sets.flatMap((s) => (s.replaces ?? []).filter((id) => id.startsWith('idea:') || id.endsWith('-set'))));
+  return [
+    ...pool.filter((t) => !same.has(t.id)),
+    ...sets.map((s) => ({ ...s, covers: [...(s.covers ?? []), ...(s.replaces ?? []).filter((id) => !same.has(id))] })),
+  ];
+}
+
+/** Families of the sets a tile already asks for in full (the tile and its parts), so none is dealt twice. */
+export function setsOn(rows: readonly { trackedItemIds?: string | null; itemRequirements?: string | null }[], sets: readonly PoolTask[]): string[] {
+  const ids = new Set(rows.flatMap((r) => [...(r.trackedItemIds?.match(/\d+/g) ?? []), ...[...(r.itemRequirements ?? '').matchAll(/"itemId":\s*(\d+)/g)].map((m) => m[1])]).map(Number));
+  return sets.filter((s) => s.pieces!.every((p) => p.row.items?.some((i) => i.id != null && ids.has(i.id)))).map((s) => s.family);
+}
+
 /** All n equally likely pieces take 1 + 1/2 + ... + 1/n times as long as one of them, not n times. */
 const shareOf = (n: number) => Array.from({ length: n }, (_, i) => 1 / (i + 1)).reduce((a, x) => a + x, 0) / n;
 const total = (pieces: SetPiece[], key: 'hours' | 'strong' | 'casual') => pieces.reduce((a, p) => a + p[key], 0);

@@ -4,7 +4,7 @@
 
 import { levelPoints, type ContentLevel } from '@/lib/contentLevels';
 import { activePlayers } from './board';
-import { amountsOf, deal, paidHours, partsOf, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
+import { amountsOf, deal, paidHours, partsOf, rateOf, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
 import type { DealtTile, Pace, PoolTask, TaskKind } from './types';
 
 export interface LadderGroup {
@@ -131,7 +131,7 @@ export function rungsOf(g: LadderGroup): Rung[] {
     const t = deal(task, n);
     const extra = i ? t.hours - g.steps[i - 1] * task.hours : t.hours;
     // A harder step never pays less than the easier one before it.
-    before = Math.max(before, levelPoints(extra, task.level, i === 0, task.skill, partsOf(task)));
+    before = Math.max(before, levelPoints(extra, task.level, i === 0, task.skill, partsOf(task), rateOf(task)));
     return { ...t, extra, points: before };
   });
 }
@@ -190,6 +190,10 @@ export function shiftSteps(g: LadderGroup, by: 1 | -1): number[] | null {
 /** Tiles on a list long enough for all of the raids. */
 const EVERY_RAID = 200;
 
+/** About this share of a list is XP, and at most this share of its level's ladders. */
+const SKILL_SHARE = 0.12;
+const SKILL_ROOM = 0.7;
+
 /** No group may hold more than this share of the points: a shorter list has fewer groups to share them. */
 const shareCap = (tiles: number) => (tiles < 100 ? 0.1 : tiles < 200 ? 0.075 : 0.05);
 
@@ -218,7 +222,11 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     const mixed = shuffled(at.filter((t) => t.kind !== 'drop' && !byGroup.has(t.group)), rand);
     // A long list has every raid on it, not only the ones the shuffle brought up.
     const main = (t: PoolTask) => total >= EVERY_RAID && t.mix === 'raids' && t.id.startsWith('kc:');
-    const goals = [...mixed.filter(main), ...mixed.filter((t) => !main(t))];
+    // Skills are all at the first level, where every easy boss is too: some of the room is theirs.
+    const forSkills = Math.min(total * SKILL_SHARE, (need - Math.round(need * 0.3)) * SKILL_ROOM);
+    const skills = new Set(mixed.filter((t) => t.kind === 'xp').slice(0, Math.round(forSkills / s.steps)));
+    const early = (t: PoolTask) => main(t) || skills.has(t);
+    const goals = [...mixed.filter(early), ...mixed.filter((t) => !early(t))];
     // A big hunt has room for a real long shot at the top levels. A small one doesn't.
     // A team with thousands of hours to spend can go for a Scythe.
     const reach = Math.max(topHours(s.days, s.team) * (level > 3 && total >= 100 ? 9 : 1.8), huntHours(s) * DROP_REACH);

@@ -590,3 +590,11 @@ test('points stay close together: no step pays less than an easier one, and noth
     }
   }
 });
+
+test('a long list always has a fair few skills on it', () => {
+  for (const [d, count, least] of [['hard', 300, 5], ['mid', 300, 8], ['mid', 100, 3], ['hard', 100, 2]] as const) for (const seed of seeds.slice(0, 12)) {
+    const s = hunt({ days: 30, team: 40, pace: 'sweaty', steps: 4, perLevel: levelSplit(d, count) });
+    const got = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed }).groups.filter((g) => g.task?.kind === 'xp' && g.steps.length);
+    assert.ok(got.length >= least, `${d} ${count}, seed ${seed}: ${got.length} skills`);
+  }
+});

@@ -21,11 +21,11 @@ import Select from '@/components/Select';
 import TileDetailModal from '@/components/TileDetailModal';
 import type { ShownHighlight } from '@/lib/highlights/rules';
 import { exactTitle, formatNumber, isPointsMode } from '@/lib/utils';
-import { tileTierKey, tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import { boardTiles, missionTiles, parseEventRules, parseTileMissionRules } from '@/lib/eventRules';
 import { missionTileState } from '@/lib/tileState';
 import { TileStateChip } from '@/components/board/TileState';
-import { type ModeBonus, scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
+import { type ModeBonus, scoreTeams, tierBonusStatus, tierBonusText, tierKeyOf, tileFullPoints } from '@/lib/boardScoring';
 import { tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
 import { eventAxes, taskNoun } from '@/lib/eventAxes';
 import TeamLens from '@/components/board/TeamLens';
@@ -662,7 +662,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     ? new Set(
         tiles
           .filter((t) => categoryFilter === 'all' || tileHasCategory(t.category, categoryFilter))
-          .filter((t) => tierFilter === 'all' || tileTierKey(tierPointsOf(t), tierBands) === tierFilter)
+          .filter((t) => tierFilter === 'all' || tierKeyOf(t, tierBands) === tierFilter)
           .filter((t) => typeFilter === 'all' || tileKindFilterKey(t) === typeFilter)
           .filter((t) => tileMatchesSearch(t, search))
           .map((t) => t.id),
@@ -670,7 +670,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     : null;
   // Tier bands only make sense when tiles carry distinct point values.
   // A tier filter only means something when the tiles actually span more than one tier.
-  const showTierFilter = pointsMode && tierBands.length > 0 && new Set(board.map((t) => tileTierKey(tierPointsOf(t), tierBands))).size > 1;
+  const showTierFilter = pointsMode && tierBands.length > 0 && new Set(board.map((t) => tierKeyOf(t, tierBands))).size > 1;
   const showFilters = categories.length > 0 || showTierFilter || showTypeFilter;
 
   // ---- Tile race: its own page layout (components/board/RaceEventSections) ----------------------

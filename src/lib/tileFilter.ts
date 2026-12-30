@@ -1,7 +1,7 @@
 // Shared tile-filtering helpers used by the admin Tiles tab and the public board.
 // Two orthogonal facets:
 //   • category — the free-text grouping stored on each tile (e.g. "Raids", "Slayer", "Troll").
-//   • tier     — a difficulty band derived from the tile's point value. The bands are
+//   • tier     — a difficulty band the tile's own, else derived from its point value. The bands are
 //                admin-configurable (DB-backed) and served to every surface (web + plugin) so
 //                they can be retuned without a code change. DEFAULT_TIER_BANDS is the fallback.
 // Keep the band shape + tier math here so every consumer stays consistent.
@@ -42,6 +42,11 @@ export function tileTierKey(points: number | null | undefined, bands: TierBand[]
   return key;
 }
 
+/** A tile's tier: its own when it has one the clan still uses, else the one its points fall in. */
+export function tierOr(own: string | null | undefined, points: number | null | undefined, bands: TierBand[] = DEFAULT_TIER_BANDS): string | null {
+  return own && bands.some((b) => b.key === own) ? own : tileTierKey(points, bands);
+}
+
 // Difficulty ramp for tier dot indicators — a band's position in the ascending list maps onto
 // a grey → green → yellow → orange → red → purple severity ramp, so it works for any number of
 // admin-configured bands (the 6 defaults hit one each).
@@ -53,6 +58,9 @@ export function tierColor(index: number, count: number): string {
   const t = Math.max(0, Math.min(1, index / (count - 1)));
   return TIER_RAMP[Math.floor(t * (TIER_RAMP.length - 1))];
 }
+
+/** The shape a stored tier may have. Whether the clan still has it is asked on every read ({@link tierOr}). */
+export const isTierKey = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9-]{1,40}$/.test(v);
 
 /** Slugify a label into a stable key (lowercase, alnum + dashes). */
 function slugify(label: string): string {

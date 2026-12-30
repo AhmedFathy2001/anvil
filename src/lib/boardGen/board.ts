@@ -217,7 +217,7 @@ export function dealBoard(input: {
   });
   const used = new Map<string, number>();
   for (const s of slots) for (const f of slotFamilies(s)) used.set(f, (used.get(f) ?? 0) + 1);
-  for (const s of slots) if (s.kind === 'dealt' && s.tile.task.kind === 'drop') {
+  for (const s of slots) if (s.kind === 'dealt' && (s.tile.task.kind === 'drop' || s.tile.task.pieces)) {
     used.set(s.tile.task.id, 1);
     for (const id of s.tile.task.covers ?? []) used.set(`covered:${id}`, 1);
   }

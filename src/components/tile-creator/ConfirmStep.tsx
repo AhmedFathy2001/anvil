@@ -5,7 +5,9 @@ import { clanFetch } from '@/lib/clanFetch';
 import { applyAmount, killCandidate, titleAt, withPluginKills, type TaskCandidate } from '@/lib/taskMatch';
 import KillPicksField from './KillPicksField';
 import { comboCandidate } from '@/lib/taskMatch';
-import { comboLabel, comboSentence, type ComboRule } from '@/lib/combo';
+import { comboLabel, comboSentence, setBonusFor, type ComboRule } from '@/lib/combo';
+import Select from '@/components/Select';
+import Switch from '@/components/Switch';
 import {
   draftKindFields,
   howItCountsLine,
@@ -44,6 +46,9 @@ function clockSeconds(v: string): number | null {
   if (parts.length === 2) return parts[0] * 60 + parts[1];
   return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
+
+/** One part at its amount: a new amount is worth something else. */
+const partKey = (p: TaskCandidate) => `${p.key}@${p.amount ?? ''}`;
 
 type ConfirmProps = {
   candidate: TaskCandidate;
@@ -96,6 +101,8 @@ function SingleConfirm({
   const [trackingMode, setTrackingMode] = useState<'team' | 'individual'>('team');
   // A points board starts with no tier picked (a placeholder's 1 point is not a choice anyone made).
   const [points, setPoints] = useState<number | null>(original.points ?? (pointsMode ? null : initialPoints ?? 1));
+  // How hard it is, apart from what it pays. Not picked: read from the points.
+  const [tier, setTier] = useState<string | null>(null);
   const [capText, setCapText] = useState(clockText(original.config.timeThresholdSeconds));
   // Kills tiles can take more bosses: their kills count together (lib/killSource picks the engine).
   // A competitive or limited reading keeps its one fight: more bosses would be a different tile.
@@ -167,13 +174,14 @@ function SingleConfirm({
   }, [configKey, trackingMode, pointsMode, eventId, tileId, how.engine]);
 
   const suggestedBand = suggestion?.suggestedPoints != null ? bands.find((b) => b.key === tileTierKey(suggestion.suggestedPoints, bands)) : null;
-  const pickedBand = points != null ? tileTierKey(points, bands) : null;
+  const pickedBand = tier ?? (points != null ? tileTierKey(points, bands) : null);
 
   const draft: TileDraft = {
     label: effectiveLabel,
     config,
     // A tiles-scored board still keeps points typed with the task (they score nothing there).
     points: pointsMode ? points ?? suggestion?.suggestedPoints ?? 1 : points ?? initialPoints ?? 1,
+    ...(pointsMode && tier ? { tier } : {}),
     trackingMode: showTracking ? trackingMode : 'team',
     category: candidate.tileCategory ?? null,
   };
@@ -268,15 +276,14 @@ function SingleConfirm({
 
       {pointsMode && (
         <div className="mb-6">
-          <Eyebrow>Worth</Eyebrow>
+          <Eyebrow>Tier and points</Eyebrow>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {bands.map((b, i) => (
-              <ChoiceButton key={b.key} pressed={pickedBand === b.key} onClick={() => setPoints(Math.max(1, b.min))} className="flex flex-col items-center leading-tight">
-                <span className="flex items-center gap-1.5">
+              <ChoiceButton key={b.key} pressed={pickedBand === b.key} onClick={() => { setTier(b.key); if (points == null) setPoints(suggestion?.suggestedPoints ?? Math.max(1, b.min)); }}>
+                <span className="flex items-center justify-center gap-1.5">
                   <span aria-hidden="true" className="w-2 h-2 rounded-full" style={{ background: tierColor(i, bands.length) }} />
                   {b.label}
                 </span>
-                <span className="text-[11px] text-text-muted">{Math.max(1, b.min)}{i < bands.length - 1 ? `–${bands[i + 1].min - 1}` : '+'}</span>
               </ChoiceButton>
             ))}
           </div>
@@ -292,7 +299,7 @@ function SingleConfirm({
                 onClick={() => setPoints(suggestion.suggestedPoints)}
                 className="min-h-11 text-xs text-gold hover:text-gold-light underline underline-offset-2"
               >
-                Suggested: {suggestedBand.label}, {suggestion.suggestedPoints} pts
+                Suggested: {suggestion.suggestedPoints} points
                 {suggestion.averageHours != null ? ` (about ${suggestion.averageHours} h for an average player)` : ''}
               </button>
             )}
@@ -374,15 +381,48 @@ function SingleConfirm({
  * one part turns it back into that part's own tile, on the ordinary confirm screen.
  */
 function ComboConfirm(props: ConfirmProps) {
-  const { candidate: original, pointsMode, initialPoints, saving, error, detached = false, canAddAnother = true, onBack, onMoreOptions, onSubmit } = props;
+  const { candidate: original, pointsMode, tierBands, eventId, tileId, initialPoints, saving, error, detached = false, canAddAnother = true, onBack, onMoreOptions, onSubmit } = props;
   const [parts, setParts] = useState<TaskCandidate[]>(original.comboParts ?? []);
   // Mix only: each part's share (blank = 1), by position in `parts`.
   const [weights, setWeights] = useState<(number | null)[]>(() => (original.config.parts ?? []).map((p) => p.comboWeight ?? null));
   const initialRule = (original.config.comboRule as ComboRule | null | undefined) ?? { mode: 'any' };
   const [mode, setMode] = useState<ComboRule['mode']>(initialRule.mode);
   const [n, setN] = useState<number | null>(initialRule.n ?? 2);
-  const [label, setLabel] = useState<string | null>(null);
+  const given = comboLabel(initialRule, (original.comboParts ?? []).map((p) => p.title));
+  const [label, setLabel] = useState<string | null>(original.title !== given ? original.title : null);
   const [points, setPoints] = useState<number | null>(original.points ?? (pointsMode ? null : initialPoints ?? 1));
+  const [tier, setTier] = useState('');
+  // Everything needed: each piece pays when it lands and the full set brings a bonus, unless it's switched off.
+  const [each, setEach] = useState<boolean | null>(initialRule.pieces ?? null);
+  const pieces = pointsMode && (each ?? mode === 'all');
+  const [typed, setTyped] = useState<Record<string, number | null>>({});
+  const [bonusOn, setBonusOn] = useState(true);
+  const [bonus, setBonus] = useState<number | null>(null);
+  // What each piece is worth on this board, from the same estimate one tile gets.
+  const [worth, setWorth] = useState<Record<string, number>>({});
+  const asked = pieces && eventId ? parts.map((p) => partKey(p)).join('|') : '';
+  useEffect(() => {
+    if (!asked) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      for (const p of parts) {
+        clanFetch(`/api/admin/events/${eventId}/balance/draft`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tileId, tile: { ...draftKindFields(p.config), trackingMode: 'team', label: p.title, points: 1 } }),
+        })
+          .then((r) => (r.ok ? (r.json() as Promise<Suggestion>) : null))
+          .then((d) => { if (!cancelled && d?.suggestedPoints != null) setWorth((w) => ({ ...w, [partKey(p)]: d.suggestedPoints! })); })
+          .catch(() => {});
+      }
+    }, 400);
+    return () => { cancelled = true; clearTimeout(t); };
+    // `asked` names every part and its amount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, eventId, tileId]);
+  const pays = (p: TaskCandidate) => typed[p.key] ?? worth[partKey(p)] ?? 10;
+  const sum = parts.reduce((a, p) => a + pays(p), 0);
+  const setBonusPoints = bonusOn ? bonus ?? setBonusFor(sum) : 0;
 
   if (parts.length === 1) {
     return <SingleConfirm {...props} candidate={{ ...parts[0], confident: true }} />;
@@ -392,6 +432,7 @@ function ComboConfirm(props: ConfirmProps) {
     ? nClamped >= parts.length ? { mode: 'all' } : nClamped === 1 ? { mode: 'any' } : { mode: 'nOf', n: nClamped }
     : { mode };
   const base = comboCandidate(rule, parts);
+  const scored: ComboRule = pieces ? { ...rule, pieces: true } : rule;
   const weightOk = (w: number | null | undefined) => w != null && w > 0 && w <= 1;
   const combo = rule.mode === 'mix'
     ? {
@@ -407,8 +448,12 @@ function ComboConfirm(props: ConfirmProps) {
   const how = howItCountsLine(combo.config);
   const draft: TileDraft = {
     label: effectiveLabel,
-    config: combo.config,
-    points: pointsMode ? points ?? 1 : points ?? initialPoints ?? 1,
+    config: pieces
+      ? { ...combo.config, comboRule: scored, parts: (combo.config.parts ?? []).map((p, i) => ({ ...p, points: pays(parts[i]) })) }
+      : { ...combo.config, comboRule: scored },
+    // A set's own points are its bonus: the pieces carry theirs.
+    points: pieces ? setBonusPoints : pointsMode ? points ?? 1 : points ?? initialPoints ?? 1,
+    ...(pointsMode && tier ? { tier } : {}),
     trackingMode: 'team',
     category: original.tileCategory ?? null,
   };
@@ -457,7 +502,13 @@ function ComboConfirm(props: ConfirmProps) {
             <span className="text-xs px-1.5 py-0.5 rounded bg-brown-dark text-text-muted">{p.badge}</span>
             <span className="text-sm">{p.verb}</span>
             {p.amountField && <AmountField value={p.amount} onChange={(v) => setPartAmount(i, v)} label={`Amount for ${p.noun}`} />}
-            <span className="text-sm font-medium min-w-0 break-words flex-1">{p.noun}</span>
+            <span className="text-sm font-medium min-w-36 break-words flex-1">{p.noun}</span>
+            {pieces && (
+              <label className="flex items-center gap-1.5 text-xs text-text-muted">
+                <AmountField value={pays(p)} onChange={(v) => setTyped((t) => ({ ...t, [p.key]: v }))} label={`Points for ${p.noun}`} />
+                points
+              </label>
+            )}
             {mode === 'mix' && (
               <label className="flex items-center gap-1 text-xs text-text-muted">
                 Weight
@@ -501,9 +552,37 @@ function ComboConfirm(props: ConfirmProps) {
       </div>
 
       {pointsMode && (
-        <div className="mb-6 flex flex-wrap items-center gap-2 text-sm">
-          <label htmlFor="combo-pts" className="text-text-muted">Points</label>
-          <AmountField id="combo-pts" value={points} onChange={setPoints} label="Points" />
+        <div className="mb-6">
+          <Eyebrow>Tier and points</Eyebrow>
+          <Switch checked={pieces} onChange={setEach}>Pay for each piece</Switch>
+          <p className="mt-1 mb-3 text-xs text-text-muted">
+            {pieces ? 'Each part pays when the team finishes it.' : 'The tile pays once, when it is done.'}
+          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            {pieces ? (
+              <>
+                <Switch checked={bonusOn} onChange={setBonusOn}>Bonus for the full set</Switch>
+                {bonusOn && <AmountField value={setBonusPoints} onChange={setBonus} label="Bonus for the full set" />}
+                <span className="text-xs text-text-muted">{(sum + setBonusPoints).toLocaleString('en-US')} points in all</span>
+              </>
+            ) : (
+              <>
+                <label htmlFor="combo-pts" className="text-text-muted">Points</label>
+                <AmountField id="combo-pts" value={points} onChange={setPoints} label="Points" />
+              </>
+            )}
+          </div>
+          <div className="mt-3 max-w-64">
+            <Select
+              ariaLabel="Tier"
+              value={tier}
+              onChange={setTier}
+              options={[
+                { value: '', label: 'Tier from its points' },
+                ...[...tierBands].sort((a, b) => a.min - b.min).map((b, i) => ({ value: b.key, label: b.label, dot: tierColor(i, tierBands.length) })),
+              ]}
+            />
+          </div>
         </div>
       )}
 

@@ -1,3 +1,4 @@
+import { isTierKey } from '@/lib/tileFilter';
 import { RAID_TILE_TYPE, conditionsKindError, validateConditions } from '@/lib/tileConditionsCheck';
 import { isTileRegion } from '@/lib/regionUnlocks';
 import { NO_CONTESTS_ERROR, eventAxes, supportsContests } from '@/lib/eventAxes';
@@ -57,6 +58,8 @@ interface ImportRow {
   points?: number | null;
   /** Balance-only execution and raid assumptions; does not affect completion tracking. */
   effortConfig?: TileEffortConfig | null;
+  /** The tile's own tier (lib/tileFilter); null = from its points. */
+  tier?: string | null;
   category?: string | null;
   optional?: boolean;
   trackedStat?: string | null;
@@ -430,6 +433,7 @@ function tileFieldsFromRow(row: ImportRow, allowPreStart: boolean, derived: Deri
     const effort = parseTileEffortConfig(row.effortConfig);
     s.effortConfig = effort ? JSON.stringify(effort) : null;
   }
+  if (row.tier !== undefined) s.tier = isTierKey(row.tier) ? row.tier : null;
   if (row.category !== undefined) s.category = row.category ? String(row.category).slice(0, 120) : null;
   if (row.optional !== undefined) s.optional = row.optional ? 1 : 0;
   if (row.trackedStat !== undefined) s.trackedStat = row.trackedStat || null;
@@ -679,13 +683,13 @@ export async function POST(
   const eventTiles = (await db.select().from(tiles).where(and(eq(tiles.eventId, eId), isNull(tiles.parentTileId)))).sort(
     (a, b) => a.position - b.position,
   );
-  if (eventTiles.length === 0) {
-    return NextResponse.json({ error: 'Event has no tiles to import into' }, { status: 400 });
-  }
-
   const existingCount = eventTiles.length;
   // Extra/appended rows become new tiles only on dynamic (Leagues/race) boards, pre-start, up to the cap.
   const canGrow = !isClassicGrid && !eventStarted;
+  // A list whose tiles were all deleted can be filled again; a grid with none has nowhere to put them.
+  if (existingCount === 0 && !canGrow) {
+    return NextResponse.json({ error: 'Event has no tiles to import into' }, { status: 400 });
+  }
   // Append fills blank placeholders before it grows anything — see lib/tileImportPlan.
   const plan = planTileImport({
     rowCount: rows.length,

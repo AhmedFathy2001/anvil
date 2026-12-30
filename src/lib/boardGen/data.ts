@@ -13,10 +13,11 @@ import { gridDims, MAX_BOARD_TILES } from '@/lib/gridDims';
 import { isPlaceholderTile } from '@/lib/placeholderTile';
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
 import { deriveTileIcon } from '@/lib/tileIcons';
+import { getTierBands } from '@/lib/pluginConfig';
 import { listLibrary } from '@/lib/tileLibrary';
 import { clanHabits } from './habitsDb';
 import { buildPool, familiesOf, ownTasks } from './pool';
-import { huntSets } from './sets';
+import { huntSets, setsOn, withSets } from './sets';
 import type { GeneratorData } from './types';
 
 type EventRow = typeof events.$inferSelect;
@@ -32,11 +33,15 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
   const rates = { ratesOverride: opts.ratesOverride, raidRatesOverride: opts.raidRatesOverride };
   const pool = buildPool(rates);
   // A preset, never worth failing the generator over.
-  const [library, habits] = await Promise.all([listLibrary(clanId), clanHabits(clanId).catch(() => null)]);
+  const [library, habits, tiers] = await Promise.all([listLibrary(clanId), clanHabits(clanId).catch(() => null), getTierBands(clanId)]);
   const own = ownTasks(library, pool, rates);
+  const sets = opts.pointsMode ? huntSets(pool, rates) : [];
 
   const hours = new Map(analyzeEffort(board, opts).perTile.map((t) => [t.tileId, t.hours?.[1] ?? null]));
-  const families = (t: (typeof rows)[number]) => [...new Set([t, ...rows.filter((p) => p.parentTileId === t.id)].flatMap((x) => familiesOf(x, pool)))];
+  const families = (t: (typeof rows)[number]) => {
+    const all = [t, ...rows.filter((p) => p.parentTileId === t.id)];
+    return [...new Set([...all.flatMap((x) => familiesOf(x, pool)), ...setsOn(all, sets)])];
+  };
   const squares = board.filter((t) => !t.mission).map((t) => {
     const h = hours.get(t.id);
     const blank = isPlaceholderTile(t);
@@ -57,8 +62,9 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
   const limit = event.practice ? PRACTICE_MAX_TILES : MAX_BOARD_TILES;
 
   return {
-    // Sets that pay piece by piece need a board that scores points, and one that is a list.
-    pool: [...pool, ...(shape === 'ladders' ? huntSets(pool, rates) : []), ...own.tasks],
+    // Sets that pay piece by piece need a board that scores points.
+    pool: [...(shape === 'ladders' ? [...pool, ...sets] : withSets(pool, sets)), ...own.tasks],
+    tiers: tiers.map(({ key, min }) => ({ key, min })),
     squares,
     alsoTaken: board.filter((t) => t.mission).flatMap(families),
     shape,

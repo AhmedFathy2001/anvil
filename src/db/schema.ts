@@ -1133,6 +1133,9 @@ export const tiles = pgTable('tiles', {
   // event's scoringMode is 'tiles'). Harder tiles carry more points. Defaults to
   // 1 so a points event behaves like a tile-count event until weights are set.
   points: integer('points').default(1).notNull(),
+  // How hard the tile is: a tier band key (lib/tileFilter), apart from what it pays. NULL, or a key the
+  // clan has since removed, reads the tier from the points (lib/boardScoring tierKeyOf).
+  tier: text('tier'),
   // Balance-auditor assumptions only: skill premium and optional raid mode / personal unique
   // denominator / expected completion time. This never changes completion or plugin matching.
   effortConfig: text('effort_config'),

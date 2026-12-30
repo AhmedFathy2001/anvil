@@ -8,7 +8,8 @@
 
 import { isMissionTile } from '@/lib/eventRules';
 import type { Tile } from '@/lib/types';
-import { splitCategories, tileTierKey, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { splitCategories, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { tierKeyOf } from '@/lib/boardScoring';
 import { tileWeight } from '@/lib/utils';
 
 export type BalanceLevel = 'ok' | 'info' | 'warn';
@@ -87,7 +88,7 @@ export function analyzeBoard(
   if (opts.pointsMode) {
     const byKey = new Map(tierHistogram.map((h) => [h.key, h]));
     for (const t of scored) {
-      const key = tileTierKey(t.points, bands);
+      const key = tierKeyOf(t, bands);
       const bucket = key ? byKey.get(key) : undefined;
       if (bucket) {
         bucket.tiles += 1;

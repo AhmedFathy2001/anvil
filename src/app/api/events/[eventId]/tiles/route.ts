@@ -1,3 +1,4 @@
+import { isTierKey } from '@/lib/tileFilter';
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
 import { withLabFlag } from '@/lib/lab';
 import { competeError, competePartyError, isCompeteMeasure, parsePlaces } from '@/lib/competeRules';
@@ -265,6 +266,7 @@ function blankPartRow(parent: TileRow): TileRow {
     comboWeight: null,
     capBy: null,
     points: 0,
+    tier: null,
     effortConfig: null,
     updatedAt: null,
     mission: 0,
@@ -388,7 +390,7 @@ async function applyTileUpdate(
 ): Promise<NextResponse> {
   const { eId, editor, event, eventStarted, liveOverrideActive } = ctx;
   const tileId = tile.id;
-  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete, scoring, places, firstOnly, placePrize } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, tier, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete, scoring, places, firstOnly, placePrize } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
   // Tile conditions (lib/tileConditions): checked whole and rebuilt from the known fields; null clears.
   let conditionsJson: string | null | undefined;
@@ -737,6 +739,8 @@ async function applyTileUpdate(
     autoTrackDisabled: autoTrackDisabled !== undefined ? (autoTrackDisabled ? 1 : 0) : tile.autoTrackDisabled,
     // point weight is always editable (admin can tune standings even mid-event)
     points: points !== undefined && points !== null ? points : tile.points,
+    // How hard it is, apart from what it pays; null reads it from the points.
+    ...(tier !== undefined ? { tier: isTierKey(tier) ? tier : null } : {}),
     ...(effortConfigJson !== undefined ? { effortConfig: effortConfigJson } : {}),
     // category (free-text grouping for plugin filters) is always editable
     category: category !== undefined ? (category ? String(category).slice(0, 120) : null) : tile.category,
