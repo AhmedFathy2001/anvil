@@ -291,6 +291,9 @@ export interface PollSetup {
   pingRoleId: string | null;
   pingOnStart: boolean;
   pingOnEnd: boolean;
+  /** Whether its start post and its results post go out in Discord at all. */
+  postOnStart: boolean;
+  postOnEnd: boolean;
   /** Team names; empty: everyone for themselves. An item hunt or Boss Rush is always that. */
   teams: string[];
 }
@@ -309,7 +312,7 @@ export function cleanTeams(raw: unknown): string[] {
   return names.length >= 2 ? names.slice(0, MAX_POLL_TEAMS) : [];
 }
 
-export const DEFAULT_SETUP: PollSetup = { hours: 168, prizes: [], includeGuests: false, signup: false, entryFee: null, feesToPrizes: true, feeGatesPrize: true, countsOn: 'main', prizeCurrency: 'gp', pingRoleId: null, pingOnStart: false, pingOnEnd: false, teams: [] };
+export const DEFAULT_SETUP: PollSetup = { hours: 168, prizes: [], includeGuests: false, signup: false, entryFee: null, feesToPrizes: true, feeGatesPrize: true, countsOn: 'main', prizeCurrency: 'gp', pingRoleId: null, pingOnStart: false, pingOnEnd: false, postOnStart: true, postOnEnd: true, teams: [] };
 
 export function cleanPollSetup(raw: unknown): PollSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -329,6 +332,9 @@ export function cleanPollSetup(raw: unknown): PollSetup {
     pingRoleId: role,
     pingOnStart: !!role && r.pingOnStart === true,
     pingOnEnd: !!role && r.pingOnEnd === true,
+    // On for a poll saved before these existed.
+    postOnStart: r.postOnStart !== false,
+    postOnEnd: r.postOnEnd !== false,
     teams: cleanTeams(r.teams),
   };
 }

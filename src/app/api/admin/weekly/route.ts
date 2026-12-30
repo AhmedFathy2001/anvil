@@ -221,6 +221,8 @@ export async function POST(request: Request) {
     pingRoleId: cleanPingRole(body.pingRoleId),
     pingOnStart: !!cleanPingRole(body.pingRoleId) && body.pingOnStart === true,
     pingOnEnd: !!cleanPingRole(body.pingRoleId) && body.pingOnEnd === true,
+    postOnStart: body.postOnStart !== false,
+    postOnEnd: body.postOnEnd !== false,
   }).returning();
 
   const comp = result[0];

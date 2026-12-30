@@ -97,7 +97,7 @@ export default async function WeeklySettingsPage({ params }: { params: Promise<{
       canSetCurrency={!!collector}
       settled={Boolean(comp.prizesSettledAt)}
     />
-    <WeeklyPingPanel competitionId={comp.id} initial={{ roleId: comp.pingRoleId ?? '', onStart: comp.pingOnStart, onEnd: comp.pingOnEnd }} />
+    <WeeklyPingPanel competitionId={comp.id} initial={{ roleId: comp.pingRoleId ?? '', onStart: comp.pingOnStart, onEnd: comp.pingOnEnd, postStart: comp.postOnStart, postEnd: comp.postOnEnd }} />
     <WeeklySettingsPanel
       comp={{
         id: comp.id,

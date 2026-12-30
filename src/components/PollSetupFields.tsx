@@ -131,7 +131,7 @@ export default function PollSetupFields({ value, onChange, money, pots, teams = 
         </div>
       )}
       <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="min-h-11 text-sm text-gold hover:text-gold-light">
-        {more ? 'Hide game and Discord ping' : 'Which game counts, and a Discord ping'}
+        {more ? 'Hide game and Discord posts' : 'Which game counts, and Discord posts'}
       </button>
       {more && (
         <div className="space-y-4">
@@ -143,8 +143,8 @@ export default function PollSetupFields({ value, onChange, money, pots, teams = 
             <PrizeCurrencyChoice value={value.prizeCurrency} onChange={(prizeCurrency) => set({ prizeCurrency })} mainAvailable={pots.mainAvailable} hcwAvailable={pots.hcwAvailable} />
           )}
           <CompetitionPingFields
-            value={{ roleId: value.pingRoleId ?? '', onStart: value.pingOnStart, onEnd: value.pingOnEnd }}
-            onChange={(p) => set({ pingRoleId: p.roleId || null, pingOnStart: p.onStart, pingOnEnd: p.onEnd })}
+            value={{ roleId: value.pingRoleId ?? '', onStart: value.pingOnStart, onEnd: value.pingOnEnd, postStart: value.postOnStart, postEnd: value.postOnEnd }}
+            onChange={(p) => set({ pingRoleId: p.roleId || null, pingOnStart: p.onStart, pingOnEnd: p.onEnd, postOnStart: p.postStart, postOnEnd: p.postEnd })}
           />
         </div>
       )}

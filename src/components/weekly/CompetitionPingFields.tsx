@@ -3,41 +3,77 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-import Checkbox from '@/components/Checkbox';
 import RoleSelect from '@/components/RoleSelect';
+import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
 
 export interface PingValue {
   roleId: string;
   onStart: boolean;
   onEnd: boolean;
+  postStart: boolean;
+  postEnd: boolean;
 }
 
+export const DEFAULT_PING: PingValue = { roleId: '', onStart: false, onEnd: false, postStart: true, postEnd: true };
+
+/** What a choice saves: a ping needs a role and a post to go on. */
+export function pingPayload(v: PingValue) {
+  return {
+    pingRoleId: v.roleId || null,
+    pingOnStart: !!v.roleId && v.postStart && v.onStart,
+    pingOnEnd: !!v.roleId && v.postEnd && v.onEnd,
+    postOnStart: v.postStart,
+    postOnEnd: v.postEnd,
+  };
+}
+
+type PostChoice = 'ping' | 'post' | 'off';
+const CHOICES: { value: PostChoice; label: string }[] = [
+  { value: 'ping', label: 'Post and ping' },
+  { value: 'post', label: 'Post, no ping' },
+  { value: 'off', label: "Don't post" },
+];
+const choiceOf = (post: boolean, ping: boolean): PostChoice => (!post ? 'off' : ping ? 'ping' : 'post');
+
 /**
- * A Discord role a competition pings on its start and/or results post (lib/discord rolePing). The
- * daily and halfway posts never ping: a role pinged every day stops being read. With no role, the
- * two ticks have nothing to do and stay off.
+ * What a competition's start and end each do in Discord: post and ping a role, just post, or nothing.
+ * One role serves both. The daily and halfway posts never ping: a role pinged every day stops being read.
  */
 export function CompetitionPingFields({ value, onChange, disabled }: { value: PingValue; onChange: (v: PingValue) => void; disabled?: boolean }) {
-  const none = !value.roleId;
+  const pings = (value.postStart && value.onStart) || (value.postEnd && value.onEnd);
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-        <div className="min-w-0 flex-1 basis-64">
-          <label className="mb-1.5 block text-sm font-medium text-foreground/70">Ping a role</label>
-          <RoleSelect
-            value={value.roleId}
-            onChange={(roleId) => onChange({ roleId, onStart: roleId ? (value.roleId ? value.onStart : true) : false, onEnd: roleId ? (value.roleId ? value.onEnd : true) : false })}
-            noneLabel="No ping"
-            ariaLabel="Role to ping"
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="min-w-0">
+          <span className="mb-1.5 block text-sm font-medium text-foreground/70">Discord post when it starts</span>
+          <Select
+            value={choiceOf(value.postStart, value.onStart)}
+            onChange={(c) => onChange({ ...value, postStart: c !== 'off', onStart: c === 'ping' })}
+            options={CHOICES}
+            ariaLabel="Discord post when it starts"
+            disabled={disabled}
           />
         </div>
-        <div role="group" aria-label="When to ping" className="flex flex-wrap gap-x-5 gap-y-1">
-          <Checkbox checked={value.onStart} onChange={(onStart) => onChange({ ...value, onStart })} label="When it starts" disabled={none || disabled} className="text-sm text-foreground/80" />
-          <Checkbox checked={value.onEnd} onChange={(onEnd) => onChange({ ...value, onEnd })} label="When it ends" disabled={none || disabled} className="text-sm text-foreground/80" />
+        <div className="min-w-0">
+          <span className="mb-1.5 block text-sm font-medium text-foreground/70">Discord post when it ends</span>
+          <Select
+            value={choiceOf(value.postEnd, value.onEnd)}
+            onChange={(c) => onChange({ ...value, postEnd: c !== 'off', onEnd: c === 'ping' })}
+            options={CHOICES}
+            ariaLabel="Discord post when it ends"
+            disabled={disabled}
+          />
         </div>
       </div>
-      <p className="text-xs text-text-muted">The daily and halfway posts never ping. A repeating competition keeps the same ping each week.</p>
+      {pings && (
+        <div className="min-w-0">
+          <span className="mb-1.5 block text-sm font-medium text-foreground/70">Role to ping</span>
+          <RoleSelect value={value.roleId} onChange={(roleId) => onChange({ ...value, roleId })} noneLabel="Pick a role" ariaLabel="Role to ping" />
+          {!value.roleId && <p className="mt-1.5 text-[13px] text-amber-300">Pick a role, or it posts without a ping.</p>}
+        </div>
+      )}
+      <p className="text-xs text-text-muted">The daily and halfway posts have their own switches and never ping. A repeating competition keeps these choices.</p>
     </div>
   );
 }
@@ -49,23 +85,27 @@ export function WeeklyPingPanel({ competitionId, initial }: { competitionId: num
   const [value, setValue] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const dirty = value.roleId !== saved.roleId || value.onStart !== saved.onStart || value.onEnd !== saved.onEnd;
+  const dirty = value.roleId !== saved.roleId || value.onStart !== saved.onStart || value.onEnd !== saved.onEnd || value.postStart !== saved.postStart || value.postEnd !== saved.postEnd;
 
   async function save() {
+    const sent = pingPayload(value);
     setSaving(true);
     setMessage(null);
     try {
       const res = await clanFetch(`/api/admin/weekly/${competitionId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pingRoleId: value.roleId || null, pingOnStart: !!value.roleId && value.onStart, pingOnEnd: !!value.roleId && value.onEnd }),
+        body: JSON.stringify(sent),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setMessage({ type: 'error', text: data.error || 'Could not save.' });
         return;
       }
-      setSaved(value);
+      // As it was saved: "Post and ping" with no role picked is a post without a ping.
+      const now = { ...value, onStart: sent.pingOnStart, onEnd: sent.pingOnEnd };
+      setSaved(now);
+      setValue(now);
       setMessage({ type: 'success', text: 'Saved.' });
       router.refresh();
     } catch {
@@ -79,7 +119,7 @@ export function WeeklyPingPanel({ competitionId, initial }: { competitionId: num
     <section id="weekly-ping" className="scroll-mt-24 rounded-xl border border-card-border bg-card-bg p-5">
       <h2 className="mb-4 flex items-center gap-2 font-semibold">
         <span className="h-5 w-1 rounded-full bg-gold" />
-        Discord ping
+        Discord posts
       </h2>
       <CompetitionPingFields value={value} onChange={setValue} disabled={saving} />
       <div className="mt-4 flex flex-wrap items-center gap-3">

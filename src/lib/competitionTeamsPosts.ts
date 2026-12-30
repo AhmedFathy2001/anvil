@@ -107,9 +107,17 @@ async function targets(comp: Comp): Promise<{ clanId: number; you: number | null
   return clansRacing.length ? clansRacing.map((c) => ({ clanId: c.id, you: c.id })) : [{ clanId: comp.clanId, you: comp.clanId }];
 }
 
+/** The start and results posts' clans: the host's own choice covers its server only, never a partner clan's. */
+async function postTargets(comp: Comp, hostWants: boolean): Promise<{ clanId: number; you: number | null }[]> {
+  const all = await targets(comp);
+  return hostWants ? all : all.filter((t) => t.clanId !== comp.clanId);
+}
+
 export async function announceCompetitionStart(comp: Comp): Promise<void> {
+  const to = await postTargets(comp, comp.postOnStart);
+  if (!to.length) return;
   const groups = await groupPost(comp);
-  for (const t of await targets(comp)) {
+  for (const t of to) {
     try {
       await notifyWeeklyStart({
         clanId: t.clanId,
@@ -131,13 +139,15 @@ export async function announceCompetitionStart(comp: Comp): Promise<void> {
 }
 
 export async function announceCompetitionResults(comp: Comp, standings: { rsn: string; gained: number }[]): Promise<void> {
+  const to = await postTargets(comp, comp.postOnEnd);
+  if (!to.length) return;
   const groups = await groupPost(comp);
   const bestDrops = await resultsBestDrops(comp, standings).catch(() => [] as string[]);
   // Prizes are matched on the plain names, then both carry the HCW tag.
   const hcw = await hardcoreKeys(comp);
   const prizes = await prizeWinnings(comp, standings).catch(() => null);
   const bounties = await resultsBounties(comp, standings).catch(() => [] as string[]);
-  for (const t of await targets(comp)) {
+  for (const t of to) {
     try {
       await notifyWeeklyResults({
         clanId: t.clanId,

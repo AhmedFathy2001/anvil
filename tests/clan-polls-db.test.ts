@@ -249,7 +249,7 @@ test('a Boss Rush and an item hunt set up in the poll become those events, with 
   assert.deepEqual(options.map(optionLabel), ['Hard raids', 'Item hunt: Avernic defender hilt', 'Vorkath']);
   assert.match(optionDetail(options[0])!, /Runs 36 hours$/);
 
-  const setup = cleanPollSetup({ ...DEFAULT_SETUP, hours: 60, prizes: [4_000_000, 1_000_000], signup: true, entryFee: 500_000, includeGuests: true });
+  const setup = cleanPollSetup({ ...DEFAULT_SETUP, hours: 60, prizes: [4_000_000, 1_000_000], signup: true, entryFee: 500_000, includeGuests: true, postOnStart: false });
   const poll = await start({ options, setup, copyMoney: true, channelId: null });
   const view = await lib.pollView((await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) }))!, null);
   assert.equal(view.runs, '2 days and 12 hours');
@@ -266,6 +266,7 @@ test('a Boss Rush and an item hunt set up in the poll become those events, with 
   const gp = (x: typeof a) => parseWeeklyPrizes(x.prizes).places.map((p) => p.gp);
   assert.deepEqual([gp(a), gp(b)], [[9_000_000], [4_000_000, 1_000_000]]);
   assert.deepEqual([b.selfSignup, b.hostEntrants, b.entryFee, b.includeGuests], [true, 'selected', 500_000, 0]);
+  assert.deepEqual([b.postOnStart, b.postOnEnd], [false, true]);
 
   // Without the treasurer's approval the same options carry no gp at all.
   const bare = await lib.resolveOptions(clanId, checked.options);
@@ -367,12 +368,13 @@ const weekly = async (over: Record<string, unknown>) => (await db.insert(s.weekl
 const reread = (id: number) => db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, id) }).then((r) => r!);
 
 test('editing a running poll keeps every vote, changes kills to waves, and what wins follows', async () => {
-  const t = await weekly({ prizes: JSON.stringify({ places: [{ gp: 7_000_000 }], payZeroGain: false }) });
+  const t = await weekly({ postOnEnd: false, prizes: JSON.stringify({ places: [{ gp: 7_000_000 }], payZeroGain: false }) });
   const m = await member('7101');
   const poll = await start({ options: [{ id: '1', type: 'boss', metric: 'doomOfMokhaiotl' }, { id: '2', type: 'boss', metric: 'nex' }] as never, templateCompetitionId: t.id, copyMoney: true, lengthDays: 5 });
   await lib.setSiteVote(await reread(poll.id), m.playerId, ['1']);
   const setup = await lib.currentSetup(await reread(poll.id));
   assert.equal(setup.hours, 120, 'its own length');
+  assert.deepEqual([setup.postOnStart, setup.postOnEnd], [true, false], 'which posts go out, as the earlier one had it');
   assert.deepEqual(setup.prizes, [7_000_000], 'and what it would have copied');
 
   const waves = { id: '1', type: 'skill', metric: 'agility', setup: { runCount: { by: 'waves' }, hours: 48 } };

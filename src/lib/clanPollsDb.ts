@@ -574,6 +574,8 @@ function settingsOf(s: PollSetup, o: PollOption, hcwCoffer: boolean) {
     pingRoleId: s.pingRoleId,
     pingOnStart: s.pingOnStart,
     pingOnEnd: s.pingOnEnd,
+    postOnStart: s.postOnStart,
+    postOnEnd: s.postOnEnd,
     // A Boss Rush or item hunt is everyone for themselves.
     mode: teamsFor(s, o).length ? 'teams' : 'solo',
   };
@@ -657,6 +659,8 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
           pingRoleId: t?.pingRoleId ?? null,
           pingOnStart: t?.pingOnStart,
           pingOnEnd: t?.pingOnEnd,
+          postOnStart: t?.postOnStart,
+          postOnEnd: t?.postOnEnd,
           ...(setup ? settingsOf(setup, opt, hcwCoffer) : {}),
           // An option's own prizes, approved as it was written.
           ...(opt.money && opt.setup?.prizes ? { prizes: ladder(opt.setup.prizes) } : {}),
@@ -740,6 +744,8 @@ export function setupFrom(c: Comp): PollSetup {
     pingRoleId: c.pingRoleId,
     pingOnStart: c.pingOnStart,
     pingOnEnd: c.pingOnEnd,
+    postOnStart: c.postOnStart,
+    postOnEnd: c.postOnEnd,
   });
 }
 
