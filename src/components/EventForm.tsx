@@ -37,7 +37,7 @@ import WeeklyModeFields, { DEFAULT_WEEKLY_MODE, type WeeklyModeValue } from '@/c
 import { useDialog } from '@/components/Confirm';
 import { useDirtyForm, useUnsavedChanges } from '@/components/UnsavedChanges';
 import { CountsOnChoice, PrizeCurrencyChoice, countsOnSummary } from '@/components/weekly/CompetitionGameFields';
-import { CompetitionPingFields, type PingValue } from '@/components/weekly/CompetitionPingFields';
+import { CompetitionPingFields, DEFAULT_PING, pingPayload, type PingValue } from '@/components/weekly/CompetitionPingFields';
 import { DEFAULT_RUN_COUNT, RunCountFields, runCountPayload, runCountSummary, type RunCountValue } from '@/components/weekly/RunCountFields';
 import { runOfMetric } from '@/lib/runCount';
 import { nextPluginPending } from '@/lib/pluginFeatureGate';
@@ -327,8 +327,8 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
   const [feeGatesPrize, setFeeGatesPrize] = useState(true);
   // Which game counts (lib/competitionGame): the main game unless the organiser says otherwise.
   const [countsOn, setCountsOn] = useState<string>(MAIN);
-  // A Discord role its start/results posts ping (lib/discord rolePing): none unless picked.
-  const [ping, setPing] = useState<PingValue>({ roleId: '', onStart: false, onEnd: false });
+  // Whether its start and results go to Discord, and the role each pings: both posted, no ping, unless changed.
+  const [ping, setPing] = useState<PingValue>(DEFAULT_PING);
   // The organiser's own "Paid in" pick, or null for the default. What is sent goes through
   // prizeCurrencyFor, so switching the game away from Hardcore Worlds quietly falls back to main gp.
   const [prizeCurrencyPick, setPrizeCurrencyPick] = useState<PrizeCurrency | null>(null);
@@ -650,7 +650,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
             hostEntrants,
             countsOn: counts.value,
             prizeCurrency,
-            ...(ping.roleId ? { pingRoleId: ping.roleId, pingOnStart: ping.onStart, pingOnEnd: ping.onEnd } : {}),
+            ...pingPayload(ping),
             ...(signupEntry && entryFeeGp ? { entryFee: entryFeeGp, feesToPrizes, feeGatesPrize } : {}),
             // A hunt is everyone for themselves: no teams, no clan sides.
             mode: isHunt ? 'solo' : weeklyMode.mode,
@@ -867,7 +867,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
     if (decayEnabled) moreBits.push(decayMode === 'grow' ? 'points grow' : 'points decay');
     if (effectivePolicy !== 'bounty' && lockout) moreBits.push('lockout');
   }
-  if (weeklyType) moreBits.push('which game counts, reminders and guests');
+  if (weeklyType) moreBits.push('which game counts, Discord posts and guests');
   else moreBits.push(maxAccounts === 0 ? 'any number of characters each' : maxAccounts > 1 ? `up to ${maxAccounts} characters each` : 'one character each');
   if (teamBoard && !creator && !makerOnly) moreBits.push(useMultiClan ? 'with other clans' : 'just your clan');
   const moreSummary = moreBits.join(', ').replace(/^./, (c) => c.toUpperCase());
@@ -1646,7 +1646,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
         )}
 
           {weeklyType && (
-            <Section title="Scoring and reminders">
+            <Section title="Scoring and Discord posts">
               <div>
                 <label className="block text-sm font-medium text-foreground/70 mb-1.5">Which game counts</label>
                 <CountsOnChoice value={countsOn} onChange={setCountsOn} type={weeklyType} />

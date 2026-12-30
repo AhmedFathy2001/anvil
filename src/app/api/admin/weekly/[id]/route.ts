@@ -209,6 +209,8 @@ export async function PUT(
   if (body.pingRoleId !== undefined) updates.pingRoleId = cleanPingRole(body.pingRoleId);
   if (typeof body.pingOnStart === 'boolean') updates.pingOnStart = body.pingOnStart;
   if (typeof body.pingOnEnd === 'boolean') updates.pingOnEnd = body.pingOnEnd;
+  if (typeof body.postOnStart === 'boolean') updates.postOnStart = body.postOnStart;
+  if (typeof body.postOnEnd === 'boolean') updates.postOnEnd = body.postOnEnd;
 
   if (Object.keys(updates).length === 0 && modeChanged) {
     return NextResponse.json((await db.select().from(weeklyCompetitions).where(eq(weeklyCompetitions.id, compId)))[0]);

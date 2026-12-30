@@ -342,3 +342,10 @@ test('teams and settings for each kind: read back, and only the money is a treas
   assert.deepEqual(withMoneyOf(s, null).prizes, []);
   assert.equal(becomes({ type: 'boss' }, s), 'Boss of the week, 3 days, 1 paid place, 2 teams');
 });
+
+test('a poll saved before the post switches existed still posts the start and the results', () => {
+  const old = cleanPollSetup({ hours: 48 });
+  assert.deepEqual([old.postOnStart, old.postOnEnd], [true, true]);
+  const off = cleanPollSetup({ postOnStart: false, postOnEnd: true });
+  assert.deepEqual([off.postOnStart, off.postOnEnd], [false, true]);
+});

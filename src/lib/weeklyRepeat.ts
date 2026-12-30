@@ -159,10 +159,12 @@ function copyOf(prev: Comp, next: { metric: string; title: string; startDate: st
     // Which game counts and what it pays in carry over: a Hardcore Worlds week stays one.
     countsOn: prev.countsOn,
     prizeCurrency: prev.prizeCurrency,
-    // The same role pinged each week.
+    // The same posts, and the same role pinged, each week.
     pingRoleId: prev.pingRoleId,
     pingOnStart: prev.pingOnStart,
     pingOnEnd: prev.pingOnEnd,
+    postOnStart: prev.postOnStart,
+    postOnEnd: prev.postOnEnd,
   };
 }
 

@@ -2119,6 +2119,9 @@ export const weeklyCompetitions = pgTable('weekly_competitions', {
   pingRoleId: text('ping_role_id'),
   pingOnStart: boolean('ping_on_start').notNull().default(false),
   pingOnEnd: boolean('ping_on_end').notNull().default(false),
+  /** Whether the host clan's Discord gets the start post and the results post at all. A partner clan always does. */
+  postOnStart: boolean('post_on_start').notNull().default(true),
+  postOnEnd: boolean('post_on_end').notNull().default(true),
   /**
    * Item hunt only (type 'hunt'): the hunt's rules as JSON, lib/itemHunt HuntConfig. The targets,
    * where each one counts from, the rule, and what the standings show beside the count. `metric`

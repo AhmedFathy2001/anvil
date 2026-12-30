@@ -188,3 +188,25 @@ test('a main game weekly posts no game, no tags and no prize line, as before', a
   assert.ok(!JSON.stringify(results.embed).includes('HCW'));
   assert.ok(!results.embed.fields?.some((f) => f.name === 'Counts'));
 });
+
+test('the start and results posts are switched off separately, for the host clan only', async () => {
+  const { clan, comp } = await clanWithWeekly({ startedHoursAgo: 80, endsInHours: 60 });
+  const board = [{ rsn: 'Alpha', gained: 500_000 }];
+  assert.equal(comp.postOnStart && comp.postOnEnd, true);
+
+  await P.announceCompetitionStart({ ...comp, postOnStart: false });
+  assert.equal(postsFor(clan.id).length, 0);
+  await P.announceCompetitionResults({ ...comp, postOnStart: false }, board);
+  assert.equal(postsFor(clan.id).length, 1);
+
+  await P.announceCompetitionResults({ ...comp, postOnEnd: false }, board);
+  assert.equal(postsFor(clan.id).length, 1);
+  await P.announceCompetitionStart({ ...comp, postOnEnd: false });
+  assert.equal(postsFor(clan.id).length, 2);
+
+  const partner = await clanWithWeekly();
+  await db.insert(s.weeklyCompetitionClans).values({ competitionId: comp.id, clanId: partner.clan.id, status: 'accepted' });
+  await P.announceCompetitionStart({ ...comp, mode: 'clans', postOnStart: false });
+  assert.equal(postsFor(clan.id).length, 2);
+  assert.equal(postsFor(partner.clan.id).length, 1);
+});

@@ -75,8 +75,9 @@ export async function redoWeeklyPrizes(
   let reposted = false;
   if (opts.repost) {
     try {
+      // Asked for by name, so it goes out even where the results post was left off.
       // The same results post as the end, marked so nobody reads it as a second competition.
-      await announceCompetitionResults({ ...comp, title: `${comp.title} (corrected results)`, pingOnEnd: false }, await finalStandings(comp));
+      await announceCompetitionResults({ ...comp, title: `${comp.title} (corrected results)`, pingOnEnd: false, postOnEnd: true }, await finalStandings(comp));
       reposted = true;
     } catch (err) {
       log.warn('weekly.prizes-redo-repost-fail', { competitionId }, err);
