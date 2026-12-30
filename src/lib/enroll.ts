@@ -5,7 +5,7 @@ import { loginOf } from '@/lib/roster';
 import { db } from '@/db';
 import { clanRoster, eventParticipants, events, teams, eventSignups, accounts, signupFees } from '@/db/schema';
 import { standardFeeForAccount } from '@/lib/entryFee';
-import { and, eq, inArray, isNull, isNotNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, isNotNull, notInArray, or } from 'drizzle-orm';
 import { generatePlayerToken } from '@/lib/auth';
 import { accountsOfSeats, accountsOnBoard, onAccountConflict, type Participant } from '@/lib/participants';
 import { withHostEventRoom } from '@/lib/friendEvents';
@@ -116,16 +116,20 @@ export async function upsertPlayers(
   return results;
 }
 
+/** Sign-up statuses that mean not playing. */
+const CLOSED = ['withdrawn', 'rejected'];
+
 // Keep sign-ups and the pool consistent: adding someone as a player records an approved sign-up.
 // Linked members attach to their users row; an unlinked in-game member gets a GUEST sign-up
 // (userId null). An existing sign-up (any status) is left untouched so an admin's manual status
-// decisions aren't silently overridden.
+// decisions aren't silently overridden. `reopen` is for staff adding these people by hand: that IS
+// the decision, so one closed earlier (removed, withdrawn, turned down) is approved again, fee included.
 //
 // Every new sign-up here puts somebody on the board, so the whole batch is one write under the
 // event's room (lib/creatorPlansDb withEventRoom): on a player-capped event, more players at once
 // than the plan allows across the host's overlapping events rolls the batch back with a
 // PlanLimitError. Call it BEFORE seating anybody (upsertPlayers), so a refusal leaves nothing half-done.
-export async function backfillApprovedSignups(eventId: number, clanMemberIds: number[]): Promise<void> {
+export async function backfillApprovedSignups(eventId: number, clanMemberIds: number[], opts: { reopen?: boolean } = {}): Promise<void> {
   if (clanMemberIds.length === 0) return;
   // clan-scope: global -- keyed by a SEAT, and a seat belongs to exactly one clan, so the clan rides along with the id.
   const members = await db.select().from(clanRoster).where(inArray(clanRoster.id, clanMemberIds));
@@ -140,6 +144,19 @@ export async function backfillApprovedSignups(eventId: number, clanMemberIds: nu
   // A friends host's Supporter tier or a creator plan — one host, one gate (lib/friendEvents).
   await withHostEventRoom({ eventId, audience: 'host' }, async (tx) => {
     for (const m of members) {
+      if (opts.reopen) {
+        const [reopened] = await tx
+          .update(eventSignups)
+          .set({ status: 'approved', updatedAt: new Date().toISOString() })
+          .where(and(eq(eventSignups.eventId, eventId), eq(eventSignups.clanMemberId, m.id), inArray(eventSignups.status, CLOSED)))
+          .returning({ id: eventSignups.id });
+        if (reopened) {
+          const fee = fees.get(m.id);
+          // A fee somebody already paid was kept when they left, and is still theirs.
+          if (fee) await tx.insert(signupFees).values({ signupId: reopened.id, amount: fee, status: 'pending' }).onConflictDoNothing();
+          continue;
+        }
+      }
       // Dedup: claimed → by (event, login); unclaimed → by (event, seat).
       //
       // eventSignups.userId names a LOGIN and a seat names a PERSON, so the person has to be resolved
@@ -150,7 +167,8 @@ export async function backfillApprovedSignups(eventId: number, clanMemberIds: nu
         .from(eventSignups)
         .where(
           login != null
-            ? and(eq(eventSignups.eventId, eventId), eq(eventSignups.userId, login))
+            ? // By hand, a closed sign-up on another of their characters does not stand in for this one.
+              and(eq(eventSignups.eventId, eventId), eq(eventSignups.userId, login), opts.reopen ? notInArray(eventSignups.status, CLOSED) : undefined)
             : and(eq(eventSignups.eventId, eventId), eq(eventSignups.clanMemberId, m.id)),
         )
         .limit(1);

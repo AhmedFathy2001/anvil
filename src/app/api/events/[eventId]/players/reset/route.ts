@@ -8,6 +8,7 @@ import { parseContributionSnapshot, buildContributionSnapshot } from '@/lib/stat
 import { assertEventEditable } from '@/lib/eventLock';
 import { captureStartingStatsSoon } from '@/lib/startingStats';
 import { afterPartCompletion } from '@/lib/comboCompletion';
+import { withdrawSignupsOfPlayer } from '@/lib/participants';
 import { refusePractice } from '@/lib/practiceGuard';
 
 // Reset a single player's participation in an event — the "nuclear" option, minus the whole-team blast
@@ -126,6 +127,8 @@ export async function POST(
   const benched = !!subOut && !remove && !drop;
   if (drop) {
     await db.delete(eventParticipants).where(eq(eventParticipants.id, pId));
+    // Their sign-up closes with them, or they stay on the list as "In" and owing the fee.
+    await withdrawSignupsOfPlayer(player);
   } else {
     await db
       .update(eventParticipants)

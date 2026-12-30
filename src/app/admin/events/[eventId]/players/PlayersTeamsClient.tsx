@@ -169,6 +169,11 @@ export default function PlayersTeamsClient({
     const ok = await confirm({ title: `Say no to ${s.account.rsn}?`, body: 'They are told the sign-up was not accepted.', confirmLabel: 'Say no', tone: 'danger' });
     if (ok) await run('say no', `/api/admin/events/${event.id}/signups/${s.id}`, { method: 'PATCH', body: { action: 'reject' } }, `Said no to ${s.account.rsn}`);
   }
+  /** An approved sign-up with no player behind it: put them on the board, or close the sign-up. */
+  async function removeSignup(s: SignupRow) {
+    const ok = await confirm({ title: `Remove ${s.account.rsn} from the event?`, body: 'Their sign-up closes. They can sign up or be added again.', confirmLabel: 'Remove', tone: 'danger' });
+    if (ok && (await run('remove them', `/api/admin/events/${event.id}/signups/${s.id}`, { method: 'PATCH', body: { action: 'withdraw' } }, `${s.account.rsn} removed`))) setOpen(null);
+  }
   async function approveAll() {
     const ok = await confirm({ title: `Let all ${waiting.length} in?`, body: landsLine(), confirmLabel: `Let ${waiting.length} in`, tone: 'gold' });
     if (!ok) return;
@@ -239,7 +244,7 @@ export default function PlayersTeamsClient({
   async function resetPlayer(p: PTPlayer, how: 'reset' | 'sub-clear' | 'pool' | 'drop') {
     // Before the start nobody has points: removing is just removing.
     if (how === 'drop' && !event.started) {
-      if (!(await confirm({ title: `Remove ${p.name} from the event?`, body: 'They come off the board. They can sign up or be added again.', confirmLabel: 'Remove', tone: 'danger' }))) return;
+      if (!(await confirm({ title: `Remove ${p.name} from the event?`, body: 'They come off the board and their sign-up closes. They can sign up or be added again.', confirmLabel: 'Remove', tone: 'danger' }))) return;
       if (await run('remove them', `/api/events/${event.id}/players?playerId=${p.id}`, { method: 'DELETE' }, `${p.name} removed`)) setOpen(null);
       return;
     }
@@ -347,7 +352,7 @@ export default function PlayersTeamsClient({
             )}
             <div className={card}>
               <h3 className="text-sm font-semibold">Add players yourself</h3>
-              <p className="text-sm text-text-muted">Pick people from the clan roster, or type a name for someone who isn&rsquo;t on it.</p>
+              <p className="text-sm text-text-muted">Pick people from the clan roster, or search a name that isn&rsquo;t on it to add them as a guest.</p>
               <div className="mt-auto flex flex-wrap gap-2 pt-1">
                 {!locked && (
                   <button type="button" onClick={() => setAdding(true)} className={event.signupsEnabled ? btn : 'rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-brown-dark hover:bg-gold-light'}>
@@ -720,6 +725,8 @@ export default function PlayersTeamsClient({
             bench: (on) => openPlayer && void bench(openPlayer, on),
             reset: (how) => openPlayer && void resetPlayer(openPlayer, how),
             approve: () => openSignup && void approve(openSignup).then(() => setOpen(null)),
+            putOnBoard: () => openSignup && void approve(openSignup),
+            removeSignup: () => openSignup && void removeSignup(openSignup),
             reject: () => openSignup && void reject(openSignup).then(() => setOpen(null)),
             reloadSignups: () => void loadSignups(),
           }}
@@ -806,12 +813,14 @@ function AddPlayersDialog({
   onAdded: (msg: string) => void;
 }) {
   const [ids, setIds] = useState<number[]>([]);
-  const [name, setName] = useState('');
+  const [picked, setPicked] = useState<{ id: number; rsn: string }[]>([]);
+  /** People who are not on the roster, added by name. */
+  const [names, setNames] = useState<string[]>([]);
   const [teamId, setTeamId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function add() {
-    const rows = [...ids.map((clanMemberId) => ({ clanMemberId })), ...(name.trim() ? [{ name: name.trim() }] : [])];
+    const rows = [...ids.map((clanMemberId) => ({ clanMemberId })), ...names.map((name) => ({ name }))];
     if (!rows.length) return;
     setBusy(true);
     setError('');
@@ -825,11 +834,13 @@ function AddPlayersDialog({
       setError(((await res?.json().catch(() => ({}))) as { error?: string })?.error || 'Could not add them.');
       return;
     }
-    onAdded(rows.length === 1 ? 'Added' : `Added ${rows.length}`);
+    onAdded(rows.length === 1 ? `Added ${picked[0]?.rsn ?? names[0] ?? 'them'}` : `Added ${rows.length}`);
   }
+  const total = ids.length + names.length;
+  const chip = 'flex items-center gap-1.5 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-xs text-gold hover:border-red-400/50 hover:text-red-300';
   return (
     <DialogFrame
-      dirty={ids.length > 0 || !!name.trim()}
+      dirty={total > 0}
       onClose={onClose}
       ariaLabel="Add players"
       overlayClassName="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/60 p-4 pt-[8vh]"
@@ -838,16 +849,30 @@ function AddPlayersDialog({
       {(close) => (
         <div className="flex flex-col gap-4">
           <h2 className="text-lg font-semibold">Add players</h2>
-          <ClanMemberPicker mode="multi" eventId={eventId} refreshKey={signature} value={ids} onChange={(v) => setIds(v)} preferLinked disableEnrolled />
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
-            Someone not on the roster
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Their character name"
-              className="h-10 rounded-lg border border-card-border bg-brown-dark px-3 text-sm text-foreground placeholder:text-text-dim focus:border-gold/60 focus:outline-none"
-            />
-          </label>
+          <ClanMemberPicker mode="multi" eventId={eventId} refreshKey={signature} value={ids} onChange={(v, m) => {
+            setIds(v);
+            setPicked(m);
+          }} preferLinked disableEnrolled onAddName={(n) => setNames((was) => (was.some((w) => w.toLowerCase() === n.toLowerCase()) ? was : [...was, n]))} />
+          {total > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs text-text-muted">Adding</span>
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                {picked.map((m) => (
+                  <button key={m.id} type="button" aria-label={`Don't add ${m.rsn}`} onClick={() => {
+                    setIds((v) => v.filter((id) => id !== m.id));
+                    setPicked((v) => v.filter((x) => x.id !== m.id));
+                  }} className={chip}>
+                    {m.rsn} <span aria-hidden>✕</span>
+                  </button>
+                ))}
+                {names.map((n) => (
+                  <button key={n} type="button" aria-label={`Don't add ${n}`} onClick={() => setNames((v) => v.filter((x) => x !== n))} className={chip}>
+                    {n} <span className="text-text-muted">new guest</span> <span aria-hidden>✕</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {teams.length > 0 && (
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-text-muted">Onto</span>
@@ -873,11 +898,11 @@ function AddPlayersDialog({
             </button>
             <button
               type="button"
-              disabled={busy || (!ids.length && !name.trim())}
+              disabled={busy || total === 0}
               onClick={() => void add()}
               className="rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50"
             >
-              {busy ? 'Adding…' : `Add${ids.length + (name.trim() ? 1 : 0) > 1 ? ` ${ids.length + (name.trim() ? 1 : 0)}` : ''}`}
+              {busy ? 'Adding…' : `Add${total > 1 ? ` ${total}` : ''}`}
             </button>
           </div>
         </div>

@@ -3,8 +3,8 @@ import { accountCap } from '@/lib/accountCap';
 import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { requireClan } from '@/lib/clanContext';
-import { clanRoster, eventParticipants, events, teams } from '@/db/schema';
-import { and, eq, inArray } from 'drizzle-orm';
+import { accounts, clanAuditLog, clanRoster, eventParticipants, events, teams, users } from '@/db/schema';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { findOrCreateClanMember } from '@/lib/clan';
@@ -13,6 +13,8 @@ import { liveStatsForMembers } from '@/lib/liveStats';
 import { effectiveSnapshotJson } from '@/lib/statTracking';
 import { placePoolAuto, placeUnassignedPlayers, upsertPlayers, backfillApprovedSignups, accountCapError, type MemberInput } from '@/lib/enroll';
 import { assertEventEditable } from '@/lib/eventLock';
+import { eventHasStarted } from '@/lib/completionGate';
+import { withdrawSignupsOfPlayer } from '@/lib/participants';
 import { acceptedCohostClanIds } from '@/lib/coHost';
 import { swapTrackedAccount } from '@/lib/trackedAccount';
 import { captureStartingStatsSoon } from '@/lib/startingStats';
@@ -172,15 +174,16 @@ export async function DELETE(
   // A practice board (lib/practice) has none of this (lib/practiceGuard).
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
-  const isAdmin = await verifyAdmin();
-  if (!isAdmin) {
+  const actor = await verifyUser();
+  if (!actor || !atLeast(actor.role, 'admin')) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const { eventId } = await params;
   const eId = parseInt(eventId, 10);
   // Whose event is this? Ids are global and this one came from the URL.
-  if (!(await eventForRequest(request, eId))) {
+  const event = await eventForRequest(request, eId);
+  if (!event) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
   // Finished events are read-only unless explicitly unlocked (lib/eventLock).
@@ -195,7 +198,6 @@ export async function DELETE(
 
   const pId = parseInt(playerId, 10);
 
-  // Only allow deleting unpicked players
   const player = await db.query.eventParticipants.findFirst({
     where: and(eq(eventParticipants.id, pId), eq(eventParticipants.eventId, eId)),
   });
@@ -205,10 +207,34 @@ export async function DELETE(
   }
 
   if (player.teamId !== null) {
-    return NextResponse.json({ error: 'Cannot delete a player that has been drafted' }, { status: 400 });
+    // Mid-draft the snake pick flow owns the teams, and once the event is on they may have points to
+    // clear, which is players/reset's job. Before that, coming off a team is just coming off.
+    if (event.draftStatus === 'active' || event.draftStatus === 'paused') {
+      return NextResponse.json({ error: 'Cannot remove a player from a team while the draft is in progress.' }, { status: 409 });
+    }
+    if (event.forceEndedAt || eventHasStarted(event)) {
+      return NextResponse.json({ error: 'The event has started, so their points have to be cleared too. Reload the page and remove them again.' }, { status: 409 });
+    }
+    // Never leave a team with a captain who is not playing.
+    const team = await db.query.teams.findFirst({ where: and(eq(teams.id, player.teamId), eq(teams.eventId, eId)) });
+    if (team?.captainUserId != null && player.accountId != null && (await loginOfAccount(player.accountId)) === team.captainUserId) {
+      return NextResponse.json({ error: `${player.name} is captain of ${team.name}. Press "No longer captain" first.` }, { status: 409 });
+    }
   }
 
   await db.delete(eventParticipants).where(and(eq(eventParticipants.id, pId), eq(eventParticipants.eventId, eId)));
+  // Their sign-up closes with them, or they stay on the list as "In" and owing the fee.
+  const closed = await withdrawSignupsOfPlayer(player);
+  if (closed.length > 0) {
+    db.insert(clanAuditLog)
+      .values(closed.map((c) => ({
+        clanMemberId: c.clanMemberId,
+        eventType: 'signup_withdrawn',
+        newValue: JSON.stringify({ eventId: eId, signupId: c.id, by: 'admin' }),
+        actorUserId: actor.userId > 0 ? actor.userId : null,
+      })))
+      .catch(() => {});
+  }
 
   return NextResponse.json({ success: true });
 }
@@ -390,9 +416,21 @@ async function seatByPlacement(
   return db.select().from(eventParticipants).where(inArray(eventParticipants.id, added.map((p) => p.id)));
 }
 
+/** The login that has claimed this character, if any. */
+async function loginOfAccount(accountId: number): Promise<number | null> {
+  const [row] = await db
+    .select({ userId: users.id })
+    .from(accounts)
+    .innerJoin(users, eq(users.playerId, accounts.playerId))
+    .where(and(eq(accounts.id, accountId), isNotNull(accounts.claimedAt)))
+    .limit(1);
+  return row?.userId ?? null;
+}
+
 async function signupsOrFull(eventId: number, clanMemberIds: number[]): Promise<NextResponse | null> {
   try {
-    await backfillApprovedSignups(eventId, clanMemberIds);
+    // Staff adding someone by name or from the roster is a yes, even to a sign-up closed earlier.
+    await backfillApprovedSignups(eventId, clanMemberIds, { reopen: true });
     return null;
   } catch (e) {
     if (e instanceof PlanLimitError) return NextResponse.json({ error: e.message, reason: 'full' }, { status: 403 });

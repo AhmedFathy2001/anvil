@@ -41,6 +41,9 @@ export interface DrawerActions {
   reset: (how: 'reset' | 'sub-clear' | 'pool' | 'drop') => void;
   approve: () => void;
   reject: () => void;
+  /** For a sign-up that was let in but has no player on the board. */
+  putOnBoard: () => void;
+  removeSignup: () => void;
   reloadSignups: () => void;
 }
 
@@ -116,6 +119,8 @@ export default function PlayerDrawer({
                   </>
                 ) : player ? (
                   'No team yet'
+                ) : signup?.status === 'approved' ? (
+                  'Signed up, not on the board'
                 ) : (
                   'Waiting for an OK'
                 )}
@@ -143,6 +148,13 @@ export default function PlayerDrawer({
                     Say no
                   </button>
                 </div>
+              </section>
+            )}
+
+            {!player && signup?.status === 'approved' && !locked && (
+              <section className="flex flex-col gap-2">
+                <Row label="Put them on the board" blurb="They were let in, but they are not playing yet." onClick={actions.putOnBoard} disabled={!can || drafting} cls={btn} />
+                <Row label="Remove from the event" blurb="Closes their sign-up." onClick={actions.removeSignup} disabled={!can} cls={danger} />
               </section>
             )}
 

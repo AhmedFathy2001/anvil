@@ -28,7 +28,7 @@ import { and, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import { captureStartingStatsSoon } from '@/lib/startingStats';
 
 import { db } from '@/db';
-import { clanRoster, eventParticipants, eventSignups } from '@/db/schema';
+import { clanRoster, eventParticipants, eventSignups, signupFees } from '@/db/schema';
 
 export type Participant = typeof eventParticipants.$inferSelect;
 
@@ -131,6 +131,49 @@ export async function removeParticipantForWithdrawnSeat(
   if (!participant) return false;
   await db.delete(eventParticipants).where(eq(eventParticipants.id, participant.id));
   return true;
+}
+
+/**
+ * Close the sign-up behind a player staff are taking off the board, and say which ones closed.
+ *
+ * A player and their sign-up are two rows. Deleting only the player left an approved sign-up behind,
+ * so somebody just removed was still listed as in, still owed the entry fee, and had nothing left on
+ * their panel to remove. Closed the way "withdraw" closes one: an untouched fee goes, one with any
+ * payment activity stays for the refund.
+ *
+ * Call it with the player's row, before or after deleting it. Every live sign-up of the SAME CHARACTER
+ * closes (a co-hosted board can hold one per clan). When there is none, the board was following another
+ * of their characters (lib/signupPlayer), so the person's own sign-up closes, unless that character is
+ * on the board in its own right.
+ */
+export async function withdrawSignupsOfPlayer(
+  player: Pick<Participant, 'id' | 'eventId' | 'clanMemberId' | 'accountId'>,
+): Promise<{ id: number; clanMemberId: number }[]> {
+  // clan-scope: global -- one event's sign-ups, each through the seat it was made on; co-host seats included.
+  const live = await db
+    .select({ id: eventSignups.id, seatId: eventSignups.clanMemberId, accountId: clanRoster.accountId, personId: clanRoster.playerId })
+    .from(eventSignups)
+    .innerJoin(clanRoster, eq(clanRoster.id, eventSignups.clanMemberId))
+    .where(and(eq(eventSignups.eventId, player.eventId), notInArray(eventSignups.status, ['withdrawn', 'rejected'])));
+
+  let closing = live.filter((s) => s.seatId === player.clanMemberId || (player.accountId != null && s.accountId === player.accountId));
+  if (closing.length === 0 && player.clanMemberId != null) {
+    // clan-scope: global -- the seat id names its own clan already.
+    const [me] = await db.select({ personId: clanRoster.playerId }).from(clanRoster).where(eq(clanRoster.id, player.clanMemberId)).limit(1);
+    const theirs = me?.personId != null ? live.filter((s) => s.personId === me.personId) : [];
+    if (theirs.length > 0) {
+      const onBoard = await db
+        .select({ id: eventParticipants.id, accountId: eventParticipants.accountId, seatId: eventParticipants.clanMemberId })
+        .from(eventParticipants)
+        .where(eq(eventParticipants.eventId, player.eventId));
+      closing = theirs.filter((s) => !onBoard.some((p) => p.id !== player.id && (p.accountId === s.accountId || p.seatId === s.seatId)));
+    }
+  }
+  if (closing.length === 0) return [];
+  const ids = closing.map((s) => s.id);
+  await db.update(eventSignups).set({ status: 'withdrawn', updatedAt: new Date().toISOString() }).where(inArray(eventSignups.id, ids));
+  await db.delete(signupFees).where(and(inArray(signupFees.signupId, ids), eq(signupFees.status, 'pending')));
+  return closing.map((s) => ({ id: s.id, clanMemberId: s.seatId }));
 }
 
 /** Every account already on this board — for bulk enrolment deciding what is new. */

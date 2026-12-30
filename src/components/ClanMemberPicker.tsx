@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { avatarUrl } from '@/lib/discord-oauth';
 import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
+import { validRsn } from '@/lib/rsnRules';
 
 export interface PickableMember {
   id: number;
@@ -75,6 +76,12 @@ interface MultiProps extends CommonProps {
   value: number[];
   onChange: (memberIds: number[], members: PickableMember[]) => void;
   disableEnrolled?: boolean; // grey out members already enrolled in this event
+  /**
+   * Offer the searched name itself, for someone who is not on the roster. One box does both, and
+   * adding by name is its own press: a second box beside the search got half-typed searches ("Dre",
+   * looking for Drenvox) added as new players.
+   */
+  onAddName?: (name: string) => void;
 }
 
 type Props = SingleProps | MultiProps;
@@ -114,10 +121,13 @@ export default function ClanMemberPicker(props: Props) {
       });
   }, [props.eventId, props.teamId, props.refreshKey]);
 
+  const offersName = props.mode === 'multi' && !!props.onAddName;
   const filtered = useMemo(() => {
     if (!members) return [];
     const q = search.trim().toLowerCase();
-    let list = members.filter((m) => (showGuests || !m.isGuest) && (!pluginOnly || m.hasPlugin));
+    // Someone already here under exactly this name shows whatever the filters say, or adding by name
+    // would look like the only way to reach them.
+    let list = members.filter((m) => (offersName && !!q && m.rsn.toLowerCase() === q) || (showGuests || !m.isGuest) && (!pluginOnly || m.hasPlugin));
     if (q) {
       list = list.filter((m) => {
         const haystack = `${m.rsn} ${m.user?.displayName ?? ''} ${m.user?.discordUsername ?? ''}`.toLowerCase();
@@ -133,13 +143,13 @@ export default function ClanMemberPicker(props: Props) {
       });
     }
     return list;
-  }, [members, search, props.preferLinked, showGuests, pluginOnly]);
+  }, [members, search, props.preferLinked, showGuests, pluginOnly, offersName]);
 
   if (members === null) {
     return <div className="text-sm text-text-muted py-3 text-center">Loading roster…</div>;
   }
 
-  if (members.length === 0) {
+  if (members.length === 0 && !offersName) {
     return (
       <div className="text-sm text-text-muted text-center py-6 border border-dashed border-card-border rounded-lg">
         {props.emptyState ??
@@ -178,6 +188,15 @@ export default function ClanMemberPicker(props: Props) {
       props.onChange(nextIds, nextMembers);
     }
   }
+
+  // The searched text as a name to add: only a possible in-game name that nobody here already has.
+  const typed = offersName ? validRsn(search) : null;
+  const newName = typed && !members.some((m) => m.rsn.toLowerCase() === typed.toLowerCase()) ? typed : null;
+  const addNewName = () => {
+    if (!newName || props.mode !== 'multi') return;
+    props.onAddName?.(newName);
+    setSearch('');
+  };
 
   const selectedCount = props.mode === 'multi' ? props.value.length : props.value != null ? 1 : 0;
 
@@ -223,7 +242,7 @@ export default function ClanMemberPicker(props: Props) {
       </div>
       <ul className="border border-card-border rounded-lg bg-brown-dark/40 max-h-72 overflow-y-auto divide-y divide-card-border">
         {filtered.length === 0 ? (
-          <li className="px-3 py-3 text-sm text-text-muted text-center">No matches.</li>
+          <li className="px-3 py-3 text-sm text-text-muted text-center">{newName ? `Nobody on the roster matches “${newName}”.` : members.length === 0 ? 'Nobody on the roster yet. Type a name to add someone.' : 'No matches.'}</li>
         ) : (
           filtered.map((m) => {
             const selected = isSelected(m.id);
@@ -347,6 +366,16 @@ export default function ClanMemberPicker(props: Props) {
           })
         )}
       </ul>
+      {newName && (
+        <button
+          type="button"
+          onClick={addNewName}
+          className="mt-2 flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-dashed border-card-border px-3 py-2 text-left text-sm hover:border-gold/40 hover:text-gold"
+        >
+          <span>+ Add “{newName}” as a new guest</span>
+          <span className="text-xs text-text-muted">Only for someone who isn&rsquo;t on the roster. Use their full character name.</span>
+        </button>
+      )}
     </div>
   );
 }
