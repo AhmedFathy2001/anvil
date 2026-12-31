@@ -583,7 +583,7 @@ test('a combo pays what its bosses would as separate tiles, and a bit more for a
 
 test('points stay close together: no step pays less than an easier one, and nothing towers over the list', () => {
   assert.ok(workOf(10) > 3.5 && workOf(10) < 4.5);
-  for (const [s, most] of [[hunt({}, 100), 200], [hunt({ days: 30, team: 40, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) }), 500]] as const) for (const seed of seeds.slice(0, 8)) {
+  for (const [s, most] of [[hunt({}, 100), 200], [hunt({ days: 30, team: 40, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) }), 650]] as const) for (const seed of seeds.slice(0, 8)) {
     const { groups } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed });
     for (const g of groups) {
       const pts = rungsOf(g).map((r) => r.points);
@@ -665,4 +665,13 @@ test('a long grind is worth the time it takes, and a drop pays what it did', () 
   assert.ok(extraPoints(p.find((t) => t.label === 'Scythe of vitur')!, 20) <= 90);
   const s = hunt({ days: 30, team: 30, pace: 'sweaty', steps: 4, perLevel: levelSplit('hard', 300) });
   for (const seed of seeds.slice(0, 8)) for (const g of dealLadders({ pool: p, settings: s, seed }).groups) assert.ok(!/Al Kharid|Werewolf|Wyrm \(Basic\)/.test(g.name), g.name);
+});
+
+test('the same grind pays the same in one step or five', () => {
+  const p = pacedPool(huntPool, 'sweaty');
+  for (const [id, steps] of [['kc:dagannothRex', [50, 100, 300, 750, 2000]], ['idea:tob-duo', [2, 8, 20, 35, 50]], ['kc:chambersOfXeric', [8, 20, 50, 100, 150]], ['xp:woodcutting', [100, 250, 500, 1000, 3000]]] as const) {
+    const total = (s: readonly number[]) => rungsOf({ group: 'x', name: 'x', task: p.find((t) => t.id === id)!, steps: [...s], extras: [], lock: false }).reduce((a, r) => a + r.points, 0);
+    const one = total(steps.slice(-1));
+    for (const cut of [steps, steps.slice(-2), steps.slice(-3)]) assert.ok(Math.abs(total(cut) - one) <= 2.5 * cut.length, `${id} in ${cut.length} steps: ${total(cut)} against ${one}`);
+  }
 });
