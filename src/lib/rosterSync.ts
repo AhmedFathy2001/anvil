@@ -196,8 +196,8 @@ export interface RosterChangeLine {
  * The sync summary's Returned field, and what is left for its Rank changed field.
  *
  * REJOINED AND RE-RANKED IN ONE SYNC is OSRS resetting a returning member's rank, not a staff
- * decision. Said once, under Returned, as the thing to fix in game — "Taurak — was deputy owner, back
- * as imp (re-rank them in game)" — and left out of Rank changed, where it read as somebody demoting
+ * decision. Said once, under Returned, as what happened and no advice — "Taurak — was deputy owner, back
+ * as imp" — and left out of Rank changed, where it read as somebody demoting
  * them. Only the embed; the audit rows stay as they are.
  */
 export function returnFields<T extends RosterChangeLine>(
@@ -211,7 +211,7 @@ export function returnFields<T extends RosterChangeLine>(
   const rank = (r: string | null | undefined) => (r ?? 'unranked').toLowerCase();
   const line = (c: T) => {
     const rr = reranked.get(c.memberId);
-    return rr ? `${c.rsn} — was ${rank(rr.oldRank)}, back as ${rank(rr.newRank)} (re-rank them in game)` : c.rsn;
+    return rr ? `${c.rsn} — was ${rank(rr.oldRank)}, back as ${rank(rr.newRank)}` : c.rsn;
   };
   return {
     returnedField: {
