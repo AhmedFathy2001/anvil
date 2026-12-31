@@ -162,7 +162,7 @@ function pick(cands: readonly DealtTile[], want: number, used: Map<string, numbe
   // A second tile about the same boss is still a different tile, until nothing else is left.
   // The very same tile never comes up twice, however full the board is of one kind, and nor does a build
   // beside a tile for one of its pieces.
-  const free = cands.filter((c) => !used.has(`${c.task.id}@${c.n}`) && !used.has(`covered:${c.task.id}`) && !(c.task.covers ?? []).some((id) => used.has(id)) && (used.get(c.task.family) ?? 0) < Math.max(most, deep?.get(kindOn(c.task, s.mix)) ?? 0) && (most > 2 || !used.has(c.task.id)));
+  const free = cands.filter((c) => !used.has(`${c.task.id}@${c.n}`) && !used.has(`covered:${c.task.id}`) && !(c.task.oneOf && used.has(`oneOf:${c.task.oneOf}`)) && !(c.task.covers ?? []).some((id) => used.has(id)) && (used.get(c.task.family) ?? 0) < Math.max(most, deep?.get(kindOn(c.task, s.mix)) ?? 0) && (most > 2 || !used.has(c.task.id)));
   for (const reach of reaches) {
     const near = free.filter((c) => c.hours >= want / reach && c.hours <= want * reach);
     if (!near.length) continue;
@@ -224,6 +224,7 @@ export function dealBoard(input: {
   for (const s of slots) if (s.kind === 'dealt' && (s.tile.task.kind === 'drop' || s.tile.task.pieces)) {
     used.set(s.tile.task.id, 1);
     for (const id of s.tile.task.covers ?? []) used.set(`covered:${id}`, 1);
+    if (s.tile.task.oneOf) used.set(`oneOf:${s.tile.task.oneOf}`, 1);
   }
 
   let free = slots.flatMap((s, i) => (s.kind === 'empty' ? [i] : []));
@@ -264,6 +265,7 @@ export function dealBoard(input: {
     used.set(tile.task.family, (used.get(tile.task.family) ?? 0) + 1);
     used.set(tile.task.id, 1);
     for (const id of tile.task.covers ?? []) used.set(`covered:${id}`, 1);
+    if (tile.task.oneOf) used.set(`oneOf:${tile.task.oneOf}`, 1);
     used.set(`${tile.task.id}@${tile.n}`, 1);
     dealt.push({ kind: 'dealt', tile, lock: false });
   };
@@ -359,7 +361,7 @@ export function swapsFor(tile: DealtTile, slots: readonly Slot[], pool: readonly
   const off = (a: number, b: number) => Math.abs(Math.log(a / b));
   const best = new Map<string, { t: DealtTile; score: number }>();
   for (const task of pool) {
-    if (taken.has(task.family) || covered.has(task.id) || (task.covers ?? []).some((id) => ids.has(id)) || Math.abs(task.level - tile.task.level) > 1) continue;
+    if (taken.has(task.family) || covered.has(task.id) || (task.oneOf && others.some((t) => t.oneOf === task.oneOf)) || (task.covers ?? []).some((id) => ids.has(id)) || Math.abs(task.level - tile.task.level) > 1) continue;
     const t = amountNear(task, tile.hours, settings);
     const apart = Math.max(off(time(t), time(tile)), off(fast(t), fast(tile)));
     if (apart > Math.log(1.6) || !fits(t, settings, true)) continue;

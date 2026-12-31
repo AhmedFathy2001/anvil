@@ -25,13 +25,13 @@ export interface LevelInfo {
 }
 
 export const LEVELS: readonly LevelInfo[] = [
-  { level: 1, name: 'Easy', multiplier: 1, minPoints: 3 },
-  { level: 2, name: 'Medium', multiplier: 1.1, minPoints: 5 },
-  { level: 3, name: 'Hard', multiplier: 1.25, minPoints: 8 },
-  { level: 4, name: 'Elite', multiplier: 1.5, minPoints: 10 },
-  { level: 5, name: 'Master', multiplier: 2, minPoints: 20 },
+  { level: 1, name: 'Easy', multiplier: 1, minPoints: 5 },
+  { level: 2, name: 'Medium', multiplier: 1.1, minPoints: 8 },
+  { level: 3, name: 'Hard', multiplier: 1.25, minPoints: 12 },
+  { level: 4, name: 'Elite', multiplier: 1.5, minPoints: 15 },
+  { level: 5, name: 'Master', multiplier: 2, minPoints: 30 },
   // An hour is an hour: what sets the top apart is learning it (SKILL below).
-  { level: 6, name: 'Grandmaster', multiplier: 2, minPoints: 20 },
+  { level: 6, name: 'Grandmaster', multiplier: 2, minPoints: 30 },
 ];
 
 /** Named as the game's kill-count line and the kill tile's targets name them (constants COUNTER_TARGETS). */
@@ -177,6 +177,10 @@ export function priceTogether(hours: readonly number[]): number[] {
   const share = apart > 0 ? workOf(hours.reduce((a, h) => a + h, 0)) / apart : 1;
   return hours.map((h) => h * share ** (1 / CLIMB));
 }
+/** How big the numbers are. It moves everything together, so nothing gains on anything else. */
+const SCALE = 1.5;
+/** What an hour of easy content pays. */
+const HOUR = 5 * SCALE;
 /** Whole points while they are small, in fives after that. */
 export const roundPoints = (x: number) => (x < 10 ? Math.round(x) : Math.round(x / 5) * 5);
 
@@ -205,7 +209,7 @@ export const ALL_BONUS = 0.25;
  */
 export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0, parts = 1, rate = 1): number {
   const info = LEVELS[level - 1];
-  return Math.max(opener ? info.minPoints : 1, roundPoints(parts * workOf(hours / parts) * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * info.multiplier * rate + (opener ? skill : 0)));
+  return Math.max(opener ? info.minPoints : 1, roundPoints(parts * workOf(hours / parts) * (parts > 1 ? 1 + ALL_BONUS : 1) * HOUR * info.multiplier * rate + (opener ? skill * SCALE : 0)));
 }
 
 /**
@@ -214,10 +218,10 @@ export function levelPoints(hours: number, level: ContentLevel, opener = true, s
  * worth more. Where learning the fight would make the first step pay over the next, they share.
  */
 export function ladderPoints(hours: readonly number[], level: ContentLevel, skill = 0, parts = 1, rate = 1): number[] {
-  const worth = (h: number) => parts * (Math.max(0, h) / parts) ** GRIND_CLIMB * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * GRIND[level] * rate;
+  const worth = (h: number) => parts * (Math.max(0, h) / parts) ** GRIND_CLIMB * (parts > 1 ? 1 + ALL_BONUS : 1) * HOUR * GRIND[level] * rate;
   const runs: { sum: number; n: number }[] = [];
   hours.forEach((h, i) => {
-    runs.push({ sum: i ? worth(h) - worth(hours[i - 1]) : Math.max(LEVELS[level - 1].minPoints, worth(h) + skill), n: 1 });
+    runs.push({ sum: i ? worth(h) - worth(hours[i - 1]) : Math.max(LEVELS[level - 1].minPoints, worth(h) + skill * SCALE), n: 1 });
     while (runs.length > 1 && runs[runs.length - 1].sum / runs[runs.length - 1].n < runs[runs.length - 2].sum / runs[runs.length - 2].n) {
       const last = runs.pop()!;
       runs[runs.length - 1].sum += last.sum;

@@ -67,6 +67,8 @@ export interface PoolTask {
   ordinary?: number;
   /** Players it takes at once, for a tile a small team can't do. */
   crew?: number;
+  /** Tiles where the harder one fills the easier one too (a 500 is also a 400): one of these to a board. */
+  oneOf?: string;
   /** Raids: the most players in one, each of whose clears counts. A tile counted once per raid has none. */
   party?: number;
   /** Fighting other players: only dealt when the host asks for lots of the Wilderness. */

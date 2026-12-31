@@ -583,7 +583,7 @@ test('a combo pays what its bosses would as separate tiles, and a bit more for a
 
 test('points stay close together: no step pays less than an easier one, and nothing towers over the list', () => {
   assert.ok(workOf(10) > 3.5 && workOf(10) < 4.5);
-  for (const [s, most] of [[hunt({}, 100), 200], [hunt({ days: 30, team: 40, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) }), 650]] as const) for (const seed of seeds.slice(0, 8)) {
+  for (const [s, most] of [[hunt({}, 100), 300], [hunt({ days: 30, team: 40, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) }), 975]] as const) for (const seed of seeds.slice(0, 8)) {
     const { groups } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed });
     for (const g of groups) {
       const pts = rungsOf(g).map((r) => r.points);
@@ -661,6 +661,23 @@ test('combat skills can be left out, and the list still fills', () => {
   assert.ok(!fits(attack, settings({ noCombatXp: true }), true));
 });
 
+test('a harder tile that fills an easier one too is never dealt beside it: a 500 Tombs is also a 400', () => {
+  const s = hunt({ days: 14, team: 30, pace: 'sweaty', steps: 4, perLevel: levelSplit('hard', 300) });
+  const one = (tasks: typeof pool, what: string) => {
+    const of = tasks.flatMap((t) => (t.oneOf ? [t.oneOf] : []));
+    assert.equal(new Set(of).size, of.length, `${what}: ${tasks.filter((t) => t.oneOf).map((t) => t.id)}`);
+    return of.length;
+  };
+  let some = 0;
+  for (const seed of seeds) {
+    const { groups, short } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed });
+    assert.ok(short <= 2, `seed ${seed}: ${short} short`);
+    some += one(groups.flatMap((g) => (g.task ? [g.task] : [])), `hunt ${seed}`);
+    one(dealBoard({ slots: blanks(25), pool, settings: settings(applyTheme(THEMES.find((t) => t.key === 'raids')!, settings())), shape: 'grid', grid: five, seed }).flatMap((x) => (x.kind === 'dealt' ? [x.tile.task] : [])), `board ${seed}`);
+  }
+  assert.ok(some > 0);
+});
+
 test('Nex is a mass: a team gets a full party of kills from one', () => {
   const s = hunt({ days: 30, team: 40, pace: 'sweaty', steps: 4, perLevel: levelSplit('hard', 300) });
   const nex = pacedPool(huntPool, s.pace).find((t) => t.id === 'kc:nex')!;
@@ -683,11 +700,11 @@ test('a long grind is worth the time it takes, and a drop pays what it did', () 
   const p = pacedPool(huntPool, 'sweaty');
   const of = (id: string) => p.find((t) => t.id === id)!;
   const pts = (id: string, steps: number[]) => groupPoints({ task: of(id), steps, extras: [] } as never, 20);
-  assert.ok(pts('kc:dagannothRex', [100, 300, 750, 2000]) >= 100, '2,000 Rex paid 55');
-  assert.ok(pts('idea:mob-lizardman-shaman', [250, 750, 2000, 5000]) >= 160, '5,000 shamans paid about 100');
+  assert.ok(pts('kc:dagannothRex', [100, 300, 750, 2000]) >= 150, '2,000 Rex paid 55');
+  assert.ok(pts('idea:mob-lizardman-shaman', [250, 750, 2000, 5000]) >= 240, '5,000 shamans paid about 100');
   assert.ok(pts('xp:woodcutting', [100, 500, 1000, 3000]) >= pts('kc:dagannothRex', [100, 300, 750, 2000]), 'XP still pays over an easy boss');
   assert.ok(pts('idea:tob-duo', [2, 8, 20, 50]) > pts('idea:mob-lizardman-shaman', [250, 750, 2000, 5000]), 'hard still beats long');
-  assert.ok(extraPoints(p.find((t) => t.label === 'Scythe of vitur')!, 20) <= 90);
+  assert.ok(extraPoints(p.find((t) => t.label === 'Scythe of vitur')!, 20) <= 135);
   const s = hunt({ days: 30, team: 30, pace: 'sweaty', steps: 4, perLevel: levelSplit('hard', 300) });
   for (const seed of seeds.slice(0, 8)) for (const g of dealLadders({ pool: p, settings: s, seed }).groups) assert.ok(!/Al Kharid|Werewolf|Wyrm \(Basic\)/.test(g.name), g.name);
 });
