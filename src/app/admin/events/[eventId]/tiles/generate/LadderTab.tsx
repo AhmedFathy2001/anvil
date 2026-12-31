@@ -22,7 +22,12 @@ interface State {
   difficulty: Difficulty;
   pace: Pace;
   seed: number;
+  /** The new list takes the place of the one on the board, instead of going on the end of it. */
+  fresh: boolean;
 }
+
+/** From here up a list was dealt, not started by hand, and a second one is meant to replace it. */
+const WHOLE_LIST = 50;
 
 type GroupBy = 'kind' | 'level' | 'region';
 /** Groups shown per heading before "Show all". */
@@ -37,27 +42,30 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
   data: GeneratorData;
   seed: number;
   busy: boolean;
-  onAdd: (rows: TileCsvRow[], label: string) => void;
+  onAdd: (rows: TileCsvRow[], label: string, replace?: boolean) => void;
   onDirty: (dirty: boolean) => void;
 }) {
-  const [taken] = useState(() => [...data.alsoTaken, ...data.squares.flatMap((s) => s.families)]);
+  const takenBy = (fresh: boolean) => (fresh ? data.alsoTaken : [...data.alsoTaken, ...data.squares.flatMap((s) => s.families)]);
+  const roomFor = (fresh: boolean) => (fresh && data.replace ? data.replace.room : data.room);
   const redeal = (s: Omit<State, 'seed'>, from: number): State => {
     const next = nextSeed(from);
     const pool = pacedPool(data.pool, s.pace);
     // Locked ladders keep their steps, timed for this pace.
     const now = new Map(pool.map((t) => [t.id, t]));
     const locked = s.groups.filter((g) => g.lock).map((g) => ({ ...g, task: g.task && (now.get(g.task.id) ?? g.task), extras: g.extras.map((t) => now.get(t.id) ?? t) }));
-    const { groups } = dealLadders({ pool, settings: { ...s.settings, taken, pace: s.pace }, locked, seed: next });
+    const { groups } = dealLadders({ pool, settings: { ...s.settings, taken: takenBy(s.fresh), pace: s.pace }, locked, seed: next });
     return { ...s, groups, seed: next };
   };
-  const { state, set, undo, steps: undos } = useUndo<State>(() =>
-    redeal({
+  const { state, set, undo, steps: undos } = useUndo<State>(() => {
+    const fresh = (data.replace?.tiles ?? 0) >= WHOLE_LIST;
+    return redeal({
+      fresh,
       groups: [],
       difficulty: 'mid',
       pace: data.habits?.pace ?? 'regular',
-      settings: { days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))), steps: 3, perLevel: levelSplit('mid', Math.min(100, data.room)), kinds: { count: true, xp: true, feat: true, drop: true }, out: [] },
-    }, seed),
-  );
+      settings: { days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))), steps: 3, perLevel: levelSplit('mid', fresh ? Math.min(data.replace!.tiles, 300) : Math.min(100, data.room)), kinds: { count: true, xp: true, feat: true, drop: true }, out: [] },
+    }, seed);
+  });
   const [sel, setSel] = useState<string | null>(null);
   const [by, setBy] = useState<GroupBy>('kind');
   const [query, setQuery] = useState('');
@@ -65,14 +73,16 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
   const [guide, setGuide] = useState(false);
   useEffect(() => onDirty(undos > 0), [undos, onDirty]);
 
-  const { groups, settings } = state;
+  const { groups, settings, fresh } = state;
+  const room = roomFor(fresh);
+  const taken = takenBy(fresh);
   const want = sum(settings.perLevel);
   const pay = dropPay({ ...settings, pace: state.pace });
   const total = sum(groups.map(groupSize));
   const points = sum(groups.map((g) => groupPoints(g, pay)));
-  const counts = [...new Set([50, 100, 200, 250, 300].filter((n) => n <= data.room).concat(want, data.room < 50 ? data.room : []))].sort((a, b) => a - b);
+  const counts = [...new Set([50, 100, 200, 250, 300].filter((n) => n <= room).concat(want, room < 50 ? room : []))].sort((a, b) => a - b);
 
-  const change = (patch: Partial<State['settings']>, difficulty = state.difficulty, from = groups) => set(redeal({ groups: from, difficulty, pace: state.pace, settings: { ...settings, ...patch } }, state.seed));
+  const change = (patch: Partial<State['settings']>, difficulty = state.difficulty, from = groups) => set(redeal({ groups: from, difficulty, fresh, pace: state.pace, settings: { ...settings, ...patch } }, state.seed));
   /** Change one group; an emptied one goes. */
   const edit = (key: string, patch: Partial<LadderGroup>) => {
     const next = groups.map((g) => (g.group === key ? { ...g, ...patch } : g)).filter((g) => groupSize(g) > 0);
@@ -94,7 +104,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
     const rows = [...groups]
       .sort((a, b) => groupLevel(a) - groupLevel(b) || a.name.localeCompare(b.name))
       .flatMap((g) => [...rungsOf(g).map((r) => rowOf(r, r.points)), ...g.extras.map((t) => rowOf(deal(t), extraPoints(t, pay), pay))]);
-    onAdd(rows, `${rows.length} generated`);
+    onAdd(rows, `${rows.length} generated`, fresh);
   };
 
   const active = groups.find((g) => g.group === sel);
@@ -163,9 +173,14 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
     <div className="space-y-5">
       <p className="text-sm text-text-muted">
         Runs {settings.days} days{data.days == null ? ' (the event has no dates yet)' : ''}. Every boss, skill and raid is a ladder, and each step pays only for the extra work.
-        {taken.length > 0 && ' Anything already on your board is skipped.'}
+        {!fresh && taken.length > 0 && ' Anything already on your board is skipped.'}
       </p>
       <div className="flex flex-wrap gap-x-6 gap-y-4">
+        {data.replace && (
+          <Field label={`The ${data.replace.tiles} already on your list`}>
+            <Seg label="What happens to the tiles already on your list" value={fresh ? 'fresh' : 'add'} options={[['fresh', 'Start over'], ['add', 'Add to them']] as const} onChange={(v) => { setSel(null); set(redeal({ ...state, fresh: v === 'fresh' }, state.seed)); }} />
+          </Field>
+        )}
         <Field label="How many tiles">
           <Seg label="How many tiles" value={want} options={counts.map((n) => [n, String(n)] as const)} onChange={(n) => change({ perLevel: levelSplit(state.difficulty, n) })} />
         </Field>
@@ -222,7 +237,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
                 <div className="flex items-center gap-1 sm:mt-2 sm:justify-between">
                   <button type="button" disabled={n === 0 || want - Math.min(n, step) < 1} aria-label={`Fewer ${LEVELS[i].name} tiles`} onClick={() => bump(-step)} className={cn(btn, 'w-11 px-0')}>-</button>
                   <b className="w-10 text-center tabular-nums">{n}</b>
-                  <button type="button" disabled={want + step > data.room} aria-label={`More ${LEVELS[i].name} tiles`} onClick={() => bump(step)} className={cn(btn, 'w-11 px-0')}>+</button>
+                  <button type="button" disabled={want + step > room} aria-label={`More ${LEVELS[i].name} tiles`} onClick={() => bump(step)} className={cn(btn, 'w-11 px-0')}>+</button>
                 </div>
               </div>
             );
@@ -278,9 +293,9 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
           <div className="sticky bottom-0 z-10 mt-4 sm:-bottom-4 flex flex-wrap gap-2 border-t border-card-border bg-card-bg py-3">
             <button type="button" onClick={() => change({})} className={btn}>{groups.some((g) => g.lock) ? 'Reroll the rest' : 'Reroll all'}</button>
             <button type="button" disabled={!undos} onClick={undo} className={btn}>Undo</button>
-            <button type="button" disabled={busy || !total || total > data.room} onClick={add} className={cn(btnGold, 'ml-auto')}>{busy ? 'Adding...' : `Add ${total} tiles`}</button>
+            <button type="button" disabled={busy || !total || total > room} onClick={add} className={cn(btnGold, 'ml-auto')}>{busy ? (fresh ? 'Replacing...' : 'Adding...') : fresh ? `Replace with ${total} tiles` : `Add ${total} tiles`}</button>
           </div>
-          <p className="text-xs text-text-muted">{total > data.room ? `The board has room for ${data.room} more.` : 'Nothing is saved until you add them. After that they are ordinary tiles you can edit.'}</p>
+          <p className="text-xs text-text-muted">{total > room ? `The board has room for ${room}${fresh ? '' : ' more'}.` : fresh ? 'Your list stays as it is until you replace it.' : 'Nothing is saved until you add them. After that they are ordinary tiles you can edit.'}</p>
         </div>
         <aside className="space-y-6 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto">
           {panel && <section className="hidden rounded-xl border border-gold/40 bg-brown-dark p-4 lg:block">{panel}</section>}

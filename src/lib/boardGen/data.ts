@@ -7,7 +7,7 @@ import { db } from '@/db';
 import { tiles, type events } from '@/db/schema';
 import { analyzeEffort } from '@/lib/balanceEffort';
 import { isPart } from '@/lib/combo';
-import { eventAxes } from '@/lib/eventAxes';
+import { eventAxes, isPointHunt } from '@/lib/eventAxes';
 import { effortOptionsFor } from '@/lib/eventEffort';
 import { gridDims, MAX_BOARD_TILES } from '@/lib/gridDims';
 import { isPlaceholderTile } from '@/lib/placeholderTile';
@@ -55,12 +55,13 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
     ? 'grid'
     : axes.shape === 'track' || axes.gameMode === 'snakes'
       ? 'track'
-      : axes.scoring === 'points' && axes.gameMode === null && !axes.live
+      : isPointHunt(axes)
         ? 'ladders'
         : 'list';
   const started = tilesFrozenByStart(event);
   const blanks = started ? 0 : squares.filter((s) => s.blank).length;
   const grows = !started && shape !== 'grid' && !FIXED_MODES.has(axes.gameMode ?? '');
+  const placed = squares.filter((s) => !s.blank).length;
   const limit = event.practice ? PRACTICE_MAX_TILES : MAX_BOARD_TILES;
 
   return {
@@ -73,6 +74,7 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
     grid: shape === 'grid' ? gridDims(event) : null,
     pointsMode: opts.pointsMode,
     room: blanks + (grows ? Math.max(0, limit - rows.length) : 0),
+    replace: shape === 'ladders' && grows && !event.practice && placed > 0 ? { tiles: placed, room: limit - (board.length - squares.length) } : null,
     days: opts.eventDays ?? null,
     teamSize: opts.teamSize ?? null,
     teamGuess: Math.min(MAX_TEAM, guessTeamSize(team, DEFAULT_TEAM)),
