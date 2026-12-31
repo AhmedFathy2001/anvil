@@ -210,7 +210,7 @@ function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
   for (const s of SKILLS) {
     if (s === 'overall') continue;
     out.push({
-      id: `xp:${s}`, kind: 'xp', mix: COMBAT.has(s) ? 'slayer' : 'skilling', group: `skill:${s}`, groupName: cap(s), family: `skill:${s}`,
+      id: `xp:${s}`, kind: 'xp', mix: COMBAT.has(s) ? 'slayer' : 'skilling', group: `skill:${s}`, groupName: cap(s), family: `skill:${s}`, ...(COMBAT.has(s) && s !== 'slayer' ? { combatXp: true } : {}),
       level: 1, label: cap(s), track: 'hiscores', per: 1000, row: { tileType: 'standard', trackedStat: s, statType: 'skill', category: `Skilling, ${cap(s)}` },
     });
   }

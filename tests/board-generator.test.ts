@@ -6,7 +6,7 @@ import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, de
 import { dealLadders, dropPay, extraPoints, groupPoints, groupSize, huntHours, levelSplit, pacedPool, partyFor, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { huntSets, SET_ITEMS } from '../src/lib/boardGen/sets';
 import { workOf } from '../src/lib/contentLevels';
-import { deal, pointsOf, rowOf, setPoints, titleOf } from '../src/lib/boardGen/deal';
+import { amountsOf, deal, pointsOf, rowOf, setPoints, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
 import { applyTheme, themeOf, THEMES } from '../src/lib/boardGen/themes';
 import { MIXES } from '../src/lib/boardGen/types';
@@ -634,6 +634,31 @@ test('player kills are dealt only when the host turns them on, and stay short an
   assert.ok(on.length > 0);
   const raid = groupPoints({ task: find('kc:theatreOfBlood'), steps: [5, 25], extras: [] } as never, 20);
   assert.ok(groupPoints({ task: find('idea:pk'), steps: [5, 25], extras: [] } as never, 20) <= raid * 1.1);
+});
+
+test('a hunt has a few pets on it, not the same two every time', () => {
+  const s = hunt({ days: 30, team: 30, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) });
+  const lists = seeds.slice(0, 12).map((seed) => dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed }).groups.flatMap((g) => g.extras.filter((t) => t.style === 'pet').map((t) => t.id)));
+  for (const pets of lists) assert.ok(pets.length >= 5 && pets.length <= 12, `${pets}`);
+  assert.ok(lists.every((pets) => pets.some((id) => id.startsWith('idea:'))), 'one anybody can get');
+  assert.ok(new Set(lists.flat()).size >= 10);
+});
+
+test('combat skills can be left out, and the list still fills', () => {
+  const s = hunt({ days: 30, team: 30, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) });
+  const combat = ['attack', 'strength', 'defence', 'hitpoints', 'ranged', 'magic'].map((x) => `xp:${x}`);
+  assert.deepEqual(pool.filter((t) => t.combatXp).map((t) => t.id).sort(), [...combat].sort());
+  const skills = (settings: LadderSettings) => seeds.slice(0, 12).flatMap((seed) => {
+    const { groups, short } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings, seed });
+    assert.ok(short <= 2, `seed ${seed}: ${short} short`);
+    return groups.flatMap((g) => (g.task?.kind === 'xp' ? [g.task.id] : []));
+  });
+  assert.ok(skills(s).some((id) => combat.includes(id)));
+  const without = skills({ ...s, noCombatXp: true });
+  assert.ok(without.length > 0 && !without.some((id) => combat.includes(id)));
+  const attack = deal(find('xp:attack'), amountsOf(find('xp:attack'))[4]);
+  assert.ok(fits(attack, settings({}), true));
+  assert.ok(!fits(attack, settings({ noCombatXp: true }), true));
 });
 
 test('Nex is a mass: a team gets a full party of kills from one', () => {

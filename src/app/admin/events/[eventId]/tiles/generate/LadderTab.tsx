@@ -195,6 +195,11 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
                 </button>
               );
             })}
+            {settings.kinds.xp && (
+              <button type="button" aria-pressed={!settings.noCombatXp} title="Attack, Strength, Defence, Hitpoints, Ranged and Magic. Slayer and Prayer stay either way" onClick={() => change({ noCombatXp: !settings.noCombatXp })} className={cn('min-h-12 rounded-lg border px-3.5 text-sm transition-colors', !settings.noCombatXp ? 'border-gold/50 bg-gold/10 text-foreground' : 'border-card-border text-text-muted line-through')}>
+                Combat skills
+              </button>
+            )}
             <button type="button" aria-pressed={!!settings.pvp} title="Easy to fake and hard to prove, so off unless you want them" onClick={() => change({ pvp: !settings.pvp })} className={cn('min-h-12 rounded-lg border px-3.5 text-sm transition-colors', settings.pvp ? 'border-gold/50 bg-gold/10 text-foreground' : 'border-card-border text-text-muted line-through')}>
               Player kills
             </button>

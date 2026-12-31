@@ -82,6 +82,8 @@ export interface BoardSettings {
   own: boolean;
   /** Deal player kills too. Off unless the host asks: they are easy to fake. */
   pvp?: boolean;
+  /** Leave out XP in the skills any fighting trains. Slayer stays. */
+  noCombatXp?: boolean;
   /** Families the host asked to leave out. */
   out: string[];
 }
@@ -130,7 +132,7 @@ export function fits(t: DealtTile, s: BoardSettings, loose = false, above = 0): 
     if (task.kind === 'xp' ? t.hours < HARD_XP_HOURS : task.level < (LOWER_TOP.includes(task.mix) && s.mix[task.mix] === 2 ? low - 1 : low)) return false;
   }
   if (task.kind === 'own') return s.own;
-  return task.star && (!task.pvp || !!s.pvp) && s.mix[kindOn(task, s.mix)] > 0;
+  return task.star && (!task.pvp || !!s.pvp) && !(task.combatXp && s.noCombatXp) && s.mix[kindOn(task, s.mix)] > 0;
 }
 
 /** A task at an amount, timed for the clan this board is for. */
