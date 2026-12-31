@@ -36,6 +36,8 @@ const nickRefused = new Set<string>();
 /** What the event server had before Anvil. */
 let serverChannels: Body[] = [];
 let serverRoles: Body[] = [];
+/** `member:role` pairs held in the event server. */
+const held = new Set<string>();
 const realFetch = globalThis.fetch;
 
 function json(status: number, body: unknown): Response {
@@ -60,11 +62,16 @@ function fakeDiscord(method: string, path: string, body: Body): Response {
     return json(200, [{ id: m[1], permissions: '0' }, { id: 'bot-role', permissions: String(1 << 3) }]);
   }
   if (method === 'GET' && (m = path.match(/^\/guilds\/(\d+)\/members\/(.+)$/))) {
-    return inGuild.get(m[1])?.has(m[2]) ? json(200, { roles: [] }) : json(404, { code: 10007 });
+    return inGuild.get(m[1])?.has(m[2]) ? json(200, { roles: [...held].filter((h) => h.startsWith(`${m![2]}:`)).map((h) => h.split(':')[1]) }) : json(404, { code: 10007 });
   }
   if (method === 'POST' && /^\/guilds\/\d+\/roles$/.test(path)) return json(200, { id: `role-${nextId++}` });
   if (method === 'POST' && /^\/guilds\/\d+\/channels$/.test(path)) return json(200, { id: `ch-${nextId++}` });
-  if (method === 'PUT' && /^\/channels\/[^/]+\/permissions\//.test(path)) return json(204, null);
+  if ((method === 'PUT' || method === 'DELETE') && (m = path.match(/^\/channels\/([^/]+)\/permissions\/(.+)$/))) {
+    const [, on, who] = m;
+    const c = serverChannels.find((x) => x.id === on);
+    if (c) c.permission_overwrites = [...(c.permission_overwrites ?? []).filter((o: Body) => o.id !== who), ...(method === 'PUT' ? [{ id: who, ...body }] : [])];
+    return json(204, null);
+  }
   if (method === 'PUT' && (m = path.match(/^\/guilds\/(\d+)\/members\/([^/]+)$/))) {
     // guilds.join: only with the player's own token.
     if (body?.access_token !== 'player-access-token') return json(403, { code: 50025 });
@@ -73,6 +80,7 @@ function fakeDiscord(method: string, path: string, body: Body): Response {
     set.add(m[2]);
     return json(201, { user: { id: m[2] } });
   }
+  if (method !== 'GET' && (m = path.match(/^\/guilds\/\d+\/members\/([^/]+)\/roles\/([^/]+)$/))) held[method === 'PUT' ? 'add' : 'delete'](`${m[1]}:${m[2]}`);
   if (method === 'PUT' && (m = path.match(/^\/guilds\/(\d+)\/members\/([^/]+)\/roles\/[^/]+$/))) {
     return inGuild.get(m[1])?.has(m[2]) ? json(204, null) : json(404, { code: 10007, message: 'Unknown Member' });
   }
@@ -522,7 +530,7 @@ test('an event uses what its server already has, and never deletes or renames it
   serverRoles = [
     { id: 'old-lfl', name: 'DK LFL', permissions: '0', position: 2 },
     { id: 'old-afk', name: 'The AFK Spot', permissions: '0', position: 3 },
-    { id: 'mods', name: 'LFL mods', permissions: String(1 << 13 | 1 << 4), position: 4 },
+    { id: 'mods', name: 'LFL mods', permissions: String(1 << 13), position: 4 },
     { id: 'high', name: 'High', permissions: '0', position: 20 },
     { id: 'bots', name: 'Some bot', permissions: '0', position: 1, managed: true },
   ];
@@ -574,11 +582,32 @@ test('an event uses what its server already has, and never deletes or renames it
   await E.updateTeamEventDiscordIdentity(afk.id, hostClan);
   assert.equal(calls.filter((c) => c.method === 'PATCH' || c.method === 'DELETE' || c.method === 'POST').length, 0);
 
+  // Two teams trading roles leaves both marked as the server's own.
+  assert.ok(!('error' in (await E.pickFromServer(ev.id, hostClan, hostAdminUser, { roles: { [afk.id]: 'old-lfl', [lfl.id]: 'old-afk' } }))));
+  assert.ok(!('error' in (await E.pickFromServer(ev.id, hostClan, hostAdminUser, { roles: { [afk.id]: 'old-afk', [lfl.id]: 'old-lfl' } }))));
+
+  // Two players: one had the role from before, one gets it from Anvil.
+  inGuild.get(EVENT_GUILD)!.add('u-old').add('u-new');
+  held.clear();
+  held.add('u-old:old-lfl');
+  for (const [name, discordId] of [['Old hand', 'u-old'], ['New hand', 'u-new']]) {
+    const p = await person(name, discordId);
+    const [seat] = await db.insert(s.clanMemberships).values({ clanId: cohostClan, accountId: p.accountId, kind: 'member' }).returning();
+    await db.insert(s.eventParticipants).values({ eventId: ev.id, teamId: lfl.id, clanMemberId: seat.id, accountId: p.accountId, name });
+  }
+  await E.syncEventServerMembers(ev.id);
+  await E.syncEventServerMembers(ev.id);
+  assert.ok(held.has('u-old:old-lfl') && held.has('u-new:old-lfl'));
+
   // Taking the setup down lets go of all of it.
   calls.length = 0;
   const down = await E.teardownEventServer(ev.id);
   assert.deepEqual([down.ok, down.deleted, down.kept], [true, 0, 5]);
-  assert.equal(calls.filter((c) => c.method === 'DELETE').length, 0);
+  assert.equal(calls.filter((c) => c.method === 'DELETE' && !/\/(permissions|members)\//.test(c.path)).length, 0);
+  assert.ok(held.has('u-old:old-lfl'), 'had it before');
+  assert.ok(!held.has('u-new:old-lfl'), 'only had it for the event');
+  assert.deepEqual(serverChannels[1].permission_overwrites.map((o: Body) => [o.id, o.allow]).filter((o: Body) => o[1]), [['old-lfl', String((1 << 10) | (1 << 15))]], 'the channel is as it was');
+  assert.deepEqual(serverChannels[2].permission_overwrites.map((o: Body) => o.id), [EVENT_GUILD]);
   const after = (await db.query.events.findFirst({ where: eq(s.events.id, ev.id) }))!;
   assert.deepEqual([after.eventGuildTextChannelId, after.eventGuildKept], [null, null]);
 });

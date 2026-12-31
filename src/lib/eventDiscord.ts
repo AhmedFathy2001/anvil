@@ -73,6 +73,8 @@ import {
   type ExistingChannel,
   type ExistingOptions,
   type ExistingPicks,
+  type Opened,
+  storeKept,
 } from '@/lib/eventDiscordExisting';
 
 // Permission bits. BigInt for the guild-permission maths; overwrites are serialised as strings.
@@ -112,6 +114,8 @@ interface ServerCtx {
   botToken: string;
   guildId: string;
   botUserId: string | null;
+  /** Event server only: the ids Anvil borrowed. */
+  kept?: ReadonlySet<string>;
 }
 
 const botIdCache = new Map<string, string>();
@@ -137,6 +141,7 @@ async function eventServerCtx(event: EventRow): Promise<ServerCtx | null> {
     botToken: token.token,
     guildId: event.eventGuildId,
     botUserId: await botUserId(token.token),
+    kept: parseKept(event.eventGuildKept).ids,
   };
 }
 
@@ -265,8 +270,11 @@ async function allowRoleOnChannel(ctx: ServerCtx, channelId: string, roleId: str
   if (!res.ok) log.warn('event-discord.overwrite-fail', { status: res.status, channelId, roleId });
 }
 
-/** Let roles (and the bot) into a channel that was there before, adding to what it already says about them. */
-async function openKeptChannel(ctx: ServerCtx, channelId: string, roleIds: string[], allow: string): Promise<string | null> {
+/**
+ * Let roles (and the bot) into a channel that was there before, adding to what it already says about
+ * them. What was added is noted in `opened`, for closeKeptChannels.
+ */
+async function openKeptChannel(ctx: ServerCtx, channelId: string, roleIds: string[], allow: string, opened: Opened): Promise<string | null> {
   const got = await discordRest(ctx.botToken, `/channels/${channelId}`);
   if (!got.ok) return discordError(got);
   const has = ((await got.json()) as { permission_overwrites?: ApiOverwrite[] }).permission_overwrites ?? [];
@@ -281,8 +289,63 @@ async function openKeptChannel(ctx: ServerCtx, channelId: string, roleIds: strin
       body: JSON.stringify({ type, allow: String(allowed | needed), deny: String(denied & ~needed) }),
     });
     if (!res.ok) return discordError(res);
+    const before = opened[channelId]?.[id];
+    opened[channelId] = {
+      ...opened[channelId],
+      [id]: { allow: String(BigInt(before?.allow ?? '0') | (needed & ~allowed)), deny: String(BigInt(before?.deny ?? '0') | (denied & needed)) },
+    };
   }
   return null;
+}
+
+/** Take back what openKeptChannel added, except where `still` says it is in use. Returns what is left open. */
+async function closeKeptChannels(ctx: ServerCtx, opened: Opened, still: (channelId: string, id: string) => boolean): Promise<Opened> {
+  const left: Opened = {};
+  for (const [channelId, entries] of Object.entries(opened)) {
+    const go = Object.entries(entries).filter(([id, bits]) => {
+      if (!still(channelId, id)) return true;
+      left[channelId] = { ...left[channelId], [id]: bits };
+      return false;
+    });
+    if (go.length === 0) continue;
+    const got = await discordRest(ctx.botToken, `/channels/${channelId}`);
+    if (!got.ok) continue; // Gone, or out of the bot's reach.
+    const has = ((await got.json()) as { permission_overwrites?: ApiOverwrite[] }).permission_overwrites ?? [];
+    // The bot's own way in goes last.
+    for (const [id, bits] of go.sort(([a], [b]) => Number(a === ctx.botUserId) - Number(b === ctx.botUserId))) {
+      const now = has.find((o) => o.id === id);
+      if (!now) continue;
+      const allow = BigInt(now.allow ?? '0') & ~BigInt(bits.allow);
+      const deny = BigInt(now.deny ?? '0') | BigInt(bits.deny);
+      const path = `/channels/${channelId}/permissions/${id}`;
+      const empty = allow === BigInt(0) && deny === BigInt(0);
+      const res = await discordRest(ctx.botToken, path, empty ? { method: 'DELETE' } : { method: 'PUT', body: JSON.stringify({ type: now.type, allow: String(allow), deny: String(deny) }) });
+      if (!res.ok) log.warn('event-discord.close-fail', { status: res.status, channelId, id });
+    }
+  }
+  return left;
+}
+
+/** Take borrowed roles back off the players Anvil gave them to, unless another event here has them on it. */
+async function takeRolesBack(ctx: ServerCtx, eventId: number, given: { discordId: string; roleId: string }[]): Promise<void> {
+  if (given.length === 0) return;
+  // clan-scope: global -- one Discord server can host events of several clans; only role holders are read.
+  const elsewhere = await db
+    .select({ discordId: eventDiscordMembers.discordId, roleId: teamDiscordResources.roleId })
+    .from(eventDiscordMembers)
+    .innerJoin(teamDiscordResources, and(eq(teamDiscordResources.teamId, eventDiscordMembers.teamId), eq(teamDiscordResources.guildId, ctx.guildId), eq(teamDiscordResources.purpose, 'event')))
+    .where(and(eq(eventDiscordMembers.guildId, ctx.guildId), eq(eventDiscordMembers.status, 'joined'), ne(eventDiscordMembers.eventId, eventId)));
+  const needed = new Set(elsewhere.map((e) => `${e.discordId}:${e.roleId}`));
+  for (const g of given) if (!needed.has(`${g.discordId}:${g.roleId}`)) await removeRole(ctx, g.discordId, g.roleId);
+}
+
+/** The players holding a borrowed role only because Anvil gave it to them for this event. */
+async function rolesGiven(eventId: number, guildId: string): Promise<{ discordId: string; roleId: string }[]> {
+  const rows = await db
+    .select({ discordId: eventDiscordMembers.discordId, roleId: eventDiscordMembers.grantedRoleId })
+    .from(eventDiscordMembers)
+    .where(and(eq(eventDiscordMembers.eventId, eventId), eq(eventDiscordMembers.guildId, guildId), isNotNull(eventDiscordMembers.grantedRoleId)));
+  return rows.flatMap((r) => (r.roleId ? [{ discordId: r.discordId, roleId: r.roleId }] : []));
 }
 
 /**
@@ -562,7 +625,7 @@ export async function provisionEventServer(eventId: number): Promise<ProvisionRe
   const eventTeams = await db.select().from(teams).where(eq(teams.eventId, eventId));
   if (eventTeams.length === 0) return { ...result, error: 'Create the teams first.' };
 
-  const kept = parseKept(event.eventGuildKept);
+  const { ids: kept, opened } = parseKept(event.eventGuildKept);
   const inEventServer = (team: (typeof eventTeams)[number]) => planTeamPlacement(layout, team).find((p) => p.server === 'event');
   let categoryId = event.eventGuildCategoryId;
   // With both shared channels picked from the server there may be nothing to put in one.
@@ -591,7 +654,8 @@ export async function provisionEventServer(eventId: number): Promise<ProvisionRe
   for (const s of shared) {
     const existing = event[s.col];
     if (existing && kept.has(existing)) {
-      const error = await openKeptChannel(ctx, existing, teamRoleIds, s.allow);
+      const error = await openKeptChannel(ctx, existing, teamRoleIds, s.allow, opened);
+      await db.update(events).set({ eventGuildKept: storeKept({ ids: kept, opened }) }).where(eq(events.id, eventId));
       if (error) result.failures.push(`Could not let the teams into the ${s.type === CHANNEL_TEXT ? 'text' : 'voice'} channel you picked. ${error}`);
       continue;
     }
@@ -741,7 +805,7 @@ export async function existingInServer(eventId: number, clanId: number, userId: 
   const got = await readServer(eventId, clanId, userId);
   if ('error' in got) return got;
   const { event, ctx, channels, roles, rows } = got;
-  const kept = parseKept(event.eventGuildKept);
+  const kept = parseKept(event.eventGuildKept).ids;
   const now = (id: string | null | undefined): Current => (id ? { id, made: !kept.has(id) } : null);
   const current: ExistingOptions['current'] = {
     category: now(event.eventGuildCategoryId),
@@ -808,17 +872,12 @@ export async function pickFromServer(eventId: number, clanId: number, userId: nu
   const { event, ctx, channels, roles, rows, used } = got;
   const no = (error: string): Refused => ({ error, status: 400 });
   const kept = parseKept(event.eventGuildKept);
-  const drop: { id: string; path: string }[] = [];
   const patch: Partial<EventRow> = {};
   /** The id to store, or undefined to leave it. */
-  const settle = (now: string | null, pick: string | undefined, path: (id: string) => string): string | null | undefined => {
+  const settle = (now: string | null, pick: string | undefined): string | null | undefined => {
     if (pick == null || pick === now) return undefined;
-    if (pick === NEW && (now == null || !kept.has(now))) return undefined;
-    if (now && !kept.has(now) && !used.has(now)) drop.push({ id: now, path: path(now) });
-    if (now) kept.delete(now);
-    if (pick === NEW) return null;
-    kept.add(pick);
-    return pick;
+    if (pick !== NEW) return pick;
+    return now && kept.ids.has(now) ? null : undefined;
   };
   const channelPath = (id: string) => `/channels/${id}`;
   const parts = [
@@ -835,6 +894,13 @@ export async function pickFromServer(eventId: number, clanId: number, userId: nu
     if (!got.teams.some((t) => String(t.id) === teamId)) return no('That team is not on this event.');
     if (pick !== NEW && !roles.some((r) => r.id === pick)) return no('A role you picked can’t be a team role: it is gone, above the bot’s own role, or has staff permissions.');
   }
+  // Every piece Anvil made for this event stays in its own place, or goes.
+  const slots: { now: string | null; pick: string | undefined; path: (id: string) => string }[] = [
+    ...parts.map(([key, col]) => ({ now: event[col], pick: picks[key], path: channelPath })),
+    ...got.teams.map((t) => ({ now: rows.find((r) => r.teamId === t.id)?.roleId ?? null, pick: picks.roles?.[t.id], path: (r: string) => `/guilds/${ctx.guildId}/roles/${r}` })),
+  ];
+  const made = new Set([...slots.map((x) => x.now), ...rows.flatMap((r) => [r.textChannelId, r.voiceChannelId])].filter((id) => id && !kept.ids.has(id)));
+  if (slots.some((x) => x.pick && x.pick !== x.now && made.has(x.pick))) return no('Anvil made that one for another part of this event. Pick a different one.');
   const after = got.teams.flatMap((t) => {
     const pick = picks.roles?.[t.id] ?? rows.find((r) => r.teamId === t.id)?.roleId;
     return pick && pick !== NEW ? [pick] : [];
@@ -842,19 +908,24 @@ export async function pickFromServer(eventId: number, clanId: number, userId: nu
   if (new Set(after).size !== after.length) return no('Two teams can’t share a role. Pick a different one for each.');
 
   for (const [key, col] of parts) {
-    const id = settle(event[col], picks[key], channelPath);
+    const id = settle(event[col], picks[key]);
     if (id !== undefined) patch[col] = id;
   }
   const changes: { teamId: number; roleId: string | null }[] = [];
   for (const [teamId, pick] of rolePicks) {
-    const id = settle(rows.find((r) => r.teamId === Number(teamId))?.roleId ?? null, pick, (r) => `/guilds/${ctx.guildId}/roles/${r}`);
+    const id = settle(rows.find((r) => r.teamId === Number(teamId))?.roleId ?? null, pick);
     if (id !== undefined) changes.push({ teamId: Number(teamId), roleId: id });
   }
+  // Worked out from where everything ends up, so two teams trading roles keeps both.
+  const finals = new Set(slots.map((x) => { const next = settle(x.now, x.pick); return next === undefined ? x.now : next; }).filter((id): id is string => !!id));
+  const ids = new Set([...finals].filter((id) => !made.has(id)));
+  const drop = slots.flatMap((x) => (x.now && made.has(x.now) && !finals.has(x.now) && !used.has(x.now) ? [{ id: x.now, path: x.path(x.now) }] : []));
+  const given = await rolesGiven(eventId, ctx.guildId);
   for (const c of changes) {
     const row = await resourceRow(c.teamId, ctx.clanId, ctx.guildId, 'event');
     await db.update(teamDiscordResources).set({ roleId: c.roleId }).where(eq(teamDiscordResources.id, row.id));
   }
-  await db.update(events).set({ ...patch, eventGuildKept: kept.size ? JSON.stringify([...kept]) : null }).where(eq(events.id, eventId));
+  await db.update(events).set({ ...patch, eventGuildKept: storeKept({ ids, opened: kept.opened }) }).where(eq(events.id, eventId));
 
   const provision = await provisionEventServer(eventId);
   // clan-scope: global -- the event readServer just proved is this clan's to set up.
@@ -865,12 +936,18 @@ export async function pickFromServer(eventId: number, clanId: number, userId: nu
     // Anvil's own channels follow the category, or deleting the old one leaves them loose.
     const own = [fresh.eventGuildTextChannelId, fresh.eventGuildVoiceChannelId, ...rows.flatMap((r) => [r.textChannelId, r.voiceChannelId])];
     for (const id of own) {
-      if (!id || kept.has(id) || dropped.has(id)) continue;
+      if (!id || ids.has(id) || dropped.has(id)) continue;
       const res = await discordRest(ctx.botToken, `/channels/${id}`, { method: 'PATCH', body: JSON.stringify({ parent_id: category }) });
       if (!res.ok) log.warn('event-discord.move-fail', { status: res.status, id });
     }
   }
   const members = await syncEventServerMembers(eventId);
+  // Let go of what was borrowed before and isn't now.
+  const holds = new Set((await rolesGiven(eventId, ctx.guildId)).map((g) => `${g.discordId}:${g.roleId}`));
+  await takeRolesBack(ctx, eventId, given.filter((g) => !holds.has(`${g.discordId}:${g.roleId}`)));
+  const latest = parseKept(fresh.eventGuildKept);
+  const opened = await closeKeptChannels(ctx, latest.opened, (channelId, id) => used.has(channelId) || (finals.has(channelId) && (id === ctx.botUserId || finals.has(id) || !kept.ids.has(id))));
+  await db.update(events).set({ eventGuildKept: storeKept({ ids: latest.ids, opened }) }).where(eq(events.id, eventId));
   let removed = 0;
   for (const d of drop) if (await deleteResource(ctx, d.path)) removed++;
   return { ok: true, provision, members, removed, notRemoved: drop.length - removed };
@@ -1106,8 +1183,22 @@ async function settleMember(
   name?: string | null,
 ): Promise<{ status: 'joined' | 'pending'; method?: 'auto' | 'invite' | 'existing'; error?: string }> {
   const nick = enrolledNick(name);
+  // A borrowed role outlives the event, so note who has it only because of us.
+  let given: string | null = null;
+  if (ctx.kept?.has(roleId)) {
+    given = row.grantedRoleId === roleId ? roleId : null;
+    if (!given) {
+      const member = await discordRest(ctx.botToken, `/guilds/${ctx.guildId}/members/${row.discordId}`);
+      if (member.status === 404) given = roleId;
+      else if (member.ok && !(((await member.json()) as { roles?: string[] }).roles ?? []).includes(roleId)) given = roleId;
+    }
+  }
+  const noteGiven = async () => {
+    if (given !== row.grantedRoleId) await db.update(eventDiscordMembers).set({ grantedRoleId: given }).where(eq(eventDiscordMembers.id, row.id));
+  };
   const put = await putRole(ctx, row.discordId, roleId);
   if (put === 'joined') {
+    await noteGiven();
     // Re-applied on every pass, so a renamed enrolment (or a nickname changed by hand) follows. A
     // refusal doesn't undo the join; it's kept as the row's note so the admin panel can say why.
     const nickError = nick ? await setNickname(ctx, row.discordId, nick) : null;
@@ -1117,7 +1208,10 @@ async function settleMember(
   const userId = row.userId ?? (await userIdForDiscord(row.discordId));
   if (userId != null) {
     const auto = await autoJoin(ctx, userId, row.discordId, roleId, nick);
-    if (auto === 'joined') return { status: 'joined', method: 'auto' };
+    if (auto === 'joined') {
+      await noteGiven();
+      return { status: 'joined', method: 'auto' };
+    }
   }
   return { status: 'pending' };
 }
@@ -1226,7 +1320,7 @@ export async function syncEventServerMembers(eventId: number): Promise<MemberSyn
     if (row.status === 'joined' && oldRole) await removeRole(ctx, row.discordId, oldRole);
     await db
       .update(eventDiscordMembers)
-      .set({ status: 'removed', lastCheckedAt: new Date().toISOString(), lastError: null })
+      .set({ status: 'removed', grantedRoleId: null, lastCheckedAt: new Date().toISOString(), lastError: null })
       .where(eq(eventDiscordMembers.id, row.id));
   }
   result.ok = true;
@@ -1530,7 +1624,12 @@ export async function teardownEventServer(eventId: number): Promise<{ ok: boolea
   let failed = 0;
   let left = 0;
   const tally = (ok: boolean) => (ok ? deleted++ : failed++);
-  const spare = new Set([...parseKept(event.eventGuildKept), ...(await idsOfOtherEvents(eventId, ctx.guildId)).used]);
+  const kept = parseKept(event.eventGuildKept);
+  const { used } = await idsOfOtherEvents(eventId, ctx.guildId);
+  const spare = new Set([...kept.ids, ...used]);
+  // Borrowed things stay, but not the way in this event gave: players' roles and the channels' settings.
+  await takeRolesBack(ctx, eventId, await rolesGiven(eventId, ctx.guildId));
+  await closeKeptChannels(ctx, kept.opened, (channelId) => used.has(channelId));
 
   const teamIds = (await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, eventId))).map((t) => t.id);
   const rows = teamIds.length
@@ -1730,7 +1829,7 @@ export async function updateTeamEventDiscordIdentity(teamId: number, actingClanI
       out.skipped++;
       continue;
     }
-    const failed = await applyTeamIdentity(ctx, row, team, parseKept(event.eventGuildKept));
+    const failed = await applyTeamIdentity(ctx, row, team, parseKept(event.eventGuildKept).ids);
     if (failed) out.failed++;
     else out.updated++;
   }

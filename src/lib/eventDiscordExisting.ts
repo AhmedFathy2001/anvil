@@ -27,13 +27,16 @@ export type Current = { id: string; made: boolean } | null;
 
 const bit = (n: number) => BigInt(1) << BigInt(n);
 const VIEW = bit(10);
-/** Anything a member of staff would have. A team role goes to every player, so it may hold none of these. */
-const STAFF = [1, 2, 3, 4, 5, 7, 17, 22, 23, 24, 27, 28, 29, 30, 33, 34, 40].reduce((a, n) => a | bit(n), BigInt(0));
+/**
+ * All a team role may hold, since every player gets it: talking, reading and reacting. Anything else,
+ * and anything Discord adds later, makes it a role that can't be picked.
+ */
+const HARMLESS = [0, 6, 9, 10, 11, 12, 14, 15, 16, 18, 20, 21, 25, 26, 31, 32, 35, 36, 37, 38, 39, 42, 45, 46, 49, 50].reduce((a, n) => a | bit(n), BigInt(0));
 
 /** Can this role be a team's: one the bot can hand out, and that gives nobody any power. */
 export function usableTeamRole(role: ApiRole, guildId: string, botTop: number): boolean {
   if (role.id === guildId || role.managed) return false;
-  if ((BigInt(role.permissions ?? '0') & STAFF) !== BigInt(0)) return false;
+  if ((BigInt(role.permissions ?? '0') & ~HARMLESS) !== BigInt(0)) return false;
   return (role.position ?? 0) < botTop;
 }
 
@@ -60,15 +63,25 @@ export function roleNamedLike(team: string, roles: readonly { id: string; name: 
   return near.length === 1 ? near[0].id : null;
 }
 
-/** A stored list of ids; anything unreadable is an empty one. */
-export function parseKept(raw: string | null | undefined): Set<string> {
+/**
+ * What Anvil only borrowed (events.event_guild_kept). `opened`: per channel, per role, the permission
+ * bits Anvil added and the refusals it lifted, so exactly those go back.
+ */
+export interface Kept { ids: Set<string>; opened: Opened }
+export type Opened = Record<string, Record<string, { allow: string; deny: string }>>;
+
+/** Anything unreadable is nothing kept. */
+export function parseKept(raw: string | null | undefined): Kept {
   try {
-    const v: unknown = JSON.parse(raw || '[]');
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    const v = JSON.parse(raw || '{}') as { ids?: unknown; opened?: Opened };
+    return { ids: new Set(Array.isArray(v.ids) ? v.ids.filter((x): x is string => typeof x === 'string') : []), opened: v.opened ?? {} };
   } catch {
-    return new Set();
+    return { ids: new Set(), opened: {} };
   }
 }
+
+export const storeKept = (k: Kept): string | null =>
+  k.ids.size || Object.keys(k.opened).length ? JSON.stringify({ ids: [...k.ids], opened: k.opened }) : null;
 
 /** The body of a request, or null when it isn't one. */
 export function parsePicks(raw: unknown): ExistingPicks | null {
