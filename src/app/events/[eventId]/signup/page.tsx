@@ -23,6 +23,7 @@ import SignupForm from './SignupForm';
 import { memberAccounts } from '@/lib/entryFee';
 import { standardFee } from '@/lib/entryFeeMath';
 import { toQuestionView } from '@/lib/survey';
+import { clanSidesFor } from '@/lib/perClanTeams';
 import { isTeamFull, placementOf } from '@/lib/teamPlacement';
 import { loadAccountEvidence } from '@/lib/capabilityDb';
 import { activitySpecs } from '@/lib/capabilityData';
@@ -288,6 +289,15 @@ export default async function EventSignupPage({
       ? ((await db.query.teams.findFirst({ columns: { id: true, name: true, color: true }, where: eq(teams.id, seatedTeamId) })) ?? null)
       : null;
 
+  // Each clan is a team: which one each of their characters plays for, and the choice for a guest.
+  const sides = event.teamFormation === 'per_clan' && !invite ? await clanSidesFor(event.id, seatRows.map((s) => s.accountId)) : null;
+  const clanSides = sides?.teams.length
+    ? {
+        own: Object.fromEntries(seatRows.flatMap((s) => { const t = sides.own.get(s.accountId); return t ? [[s.id, t] as const] : []; })),
+        hostTeamId: sides.byClan.get(event.clanId)?.id ?? null,
+      }
+    : null;
+
   // A creator space's event: no member list to be missing from, so no "guest" wording either.
   // A streamed event (a creator space's, or a Streaming clan's open to viewers) gets the viewer's join flow.
   const hostClan = await resolveClanById(event.clanId);
@@ -342,8 +352,11 @@ export default async function EventSignupPage({
                 mode: placement === 'pick' ? 'pick' : 'request',
                 cap: placement === 'pick' ? event.teamCap : null,
               }
-            : null
+            : clanSides && sides
+              ? { teams: sides.teams, requestedTeamId: signup?.requestedTeamId ?? clanSides.hostTeamId, mode: 'clan' }
+              : null
         }
+        clanSides={clanSides?.own ?? null}
         placement={invite ? null : placement}
         seatedTeam={seatedTeam}
         event={{
@@ -367,6 +380,7 @@ export default async function EventSignupPage({
                 profile: parseProfile(signup.profileData),
                 signedUpAt: signup.signedUpAt,
                 updatedAt: signup.updatedAt,
+                requestedTeamId: signup.requestedTeamId,
               }
             : null
         }

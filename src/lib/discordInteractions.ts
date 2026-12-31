@@ -134,6 +134,12 @@ export function invokerId(interaction: Interaction): string | null {
   return interaction.member?.user?.id ?? interaction.user?.id ?? null;
 }
 
+/** Every name they go by in the server: nickname first, then their own. */
+export function invokerNames(interaction: Interaction): string[] {
+  const user = interaction.member?.user ?? interaction.user;
+  return [interaction.member?.nick, user?.global_name, user?.username].filter((n): n is string => !!n);
+}
+
 /** Their best display name, for embed prose. */
 export function invokerName(interaction: Interaction): string {
   const user = interaction.member?.user ?? interaction.user;

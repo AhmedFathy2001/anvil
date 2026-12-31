@@ -46,6 +46,7 @@ interface ExistingSignup {
   profile: SignupProfile;
   signedUpAt: string;
   updatedAt: string;
+  requestedTeamId: number | null;
 }
 
 interface FeeRow {
@@ -107,11 +108,14 @@ interface Props {
     requestedTeamId: number | null;
     /**
      * 'request' (rules.teamChoice): staff approve the ask. 'pick' (teamPlacement 'pick'): the choice
-     * seats them at once, and a full team cannot be picked.
+     * seats them at once, and a full team cannot be picked. 'clan': each clan is a team; only a guest
+     * (nobody in `clanSides`) is asked, and staff have the last word.
      */
-    mode?: 'request' | 'pick';
+    mode?: 'request' | 'pick' | 'clan';
     cap?: number | null;
   } | null;
+  /** Clan-team boards: the team each of their characters (by seat id) plays for as a member of that clan. */
+  clanSides?: Record<number, { id: number; name: string; color: string }> | null;
   /** Where the board places sign-ups (lib/teamPlacement); null on an invite, which already decided. */
   placement?: 'auto' | 'pick' | 'draft' | 'solo' | null;
   /** The team they are already on, if any. */
@@ -254,7 +258,8 @@ export default function SignupForm({
   windowOpen,
   windowReason,
   invite = null,
-  teamChoice = null,
+  teamChoice: teamChoiceProp = null,
+  clanSides = null,
   placement = null,
   seatedTeam = null,
   fields = DEFAULT_SIGNUP_FIELDS,
@@ -264,7 +269,7 @@ export default function SignupForm({
   host = null,
 }: Props) {
   const router = useRouter();
-  const [requestedTeamId, setRequestedTeamId] = useState<number | null>(teamChoice?.requestedTeamId ?? null);
+  const [requestedTeamId, setRequestedTeamId] = useState<number | null>(teamChoiceProp?.requestedTeamId ?? null);
   const { confirm } = useDialog();
   const verifiedAccounts = useMemo(
     () => myAccounts.filter((a) => mayJoinWith(a)),
@@ -292,6 +297,11 @@ export default function SignupForm({
   useEffect(() => {
     setSelectedIds((prev) => (prev.size > 0 || initialSelected.length === 0 ? prev : new Set(initialSelected)));
   }, [initialSelected]);
+
+  // Clan-team boards: the main character's clan settles the team, so there is nothing to ask a member.
+  const leadId = verifiedAccounts.find((a) => selectedIds.has(a.id) && a.isPrimary === 1)?.id ?? [...selectedIds][0];
+  const clanSide = leadId != null ? (clanSides?.[leadId] ?? null) : null;
+  const teamChoice = teamChoiceProp?.mode === 'clan' && (clanSide || seatedTeam) ? null : teamChoiceProp;
 
   // Toggle an account. At maxAccounts=1 it behaves like a radio (replace); above that it's a capped
   // multi-select (a checked account always toggles off; an unchecked one adds only while under the cap).
@@ -421,7 +431,7 @@ export default function SignupForm({
       setError(maxAccounts > 1 ? 'Pick at least one account to play with.' : 'Pick the RSN you want to play with.');
       return;
     }
-    if (teamChoice && teamChoice.teams.length > 0 && requestedTeamId == null) {
+    if (teamChoice && teamChoice.mode !== 'clan' && teamChoice.teams.length > 0 && requestedTeamId == null) {
       setError('Pick the team you want to join.');
       return;
     }
@@ -585,6 +595,11 @@ export default function SignupForm({
           justSaved={justSaved}
           names={myAccounts.filter((a) => signedUpMemberIds.includes(a.id)).map((a) => a.rsn)}
           team={seatedTeam}
+          heading={
+            signedUpMemberIds.map((id) => clanSides?.[id]).find(Boolean) ??
+            teamChoiceProp?.teams.find((t) => t.id === existingSignup.requestedTeamId) ??
+            null
+          }
           fee={event.signupFee}
           feeStatus={fee?.status ?? null}
           startDate={event.startDate}
@@ -621,11 +636,13 @@ export default function SignupForm({
         <div className="border border-card-border rounded-xl p-4 bg-card-bg">
           <h2 className="text-sm font-bold flex items-center gap-2 mb-1">
             <span className="w-1 h-4 bg-gold rounded-full" />
-            Which team are you joining?
+            {teamChoice.mode === 'clan' ? 'Who do you want to play for?' : 'Which team are you joining?'}
           </h2>
           <p className="text-text-muted text-xs mb-3">
             {teamChoice.mode === 'pick'
               ? `Pick the team you want to play on — you go straight onto it.${teamChoice.cap ? ` Each team takes up to ${teamChoice.cap} players.` : ''} You can switch until the event starts.`
+              : teamChoice.mode === 'clan'
+                ? 'Each clan is a team. Pick one, and staff put you on it when they approve you.'
               : <>This event isn&apos;t drafted — the teams already exist and you apply to one. A host or
             that team&apos;s captain approves you before you&apos;re on the roster.</>}
           </p>
@@ -668,6 +685,12 @@ export default function SignupForm({
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {formOpen && clanSide && !seatedTeam && (
+        <div className="border border-card-border rounded-xl p-4 bg-card-bg text-sm">
+          You&rsquo;ll play for <span className="font-semibold" style={{ color: clanSide.color }}>{clanSide.name}</span>, your clan&rsquo;s team.
         </div>
       )}
 

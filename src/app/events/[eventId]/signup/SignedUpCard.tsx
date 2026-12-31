@@ -13,6 +13,8 @@ interface Props {
   /** The characters they entered. */
   names: string[];
   team: { name: string; color: string } | null;
+  /** Not on a team yet: the one they go onto when the hosts say yes, where that is known. */
+  heading: { name: string; color: string } | null;
   fee: number | null;
   feeStatus: string | null;
   startDate: string | null;
@@ -40,6 +42,7 @@ export default function SignedUpCard({
   justSaved,
   names,
   team,
+  heading,
   fee,
   feeStatus,
   startDate,
@@ -113,6 +116,11 @@ export default function SignedUpCard({
             ) : (
               <>
                 The hosts still need to approve <strong className="font-semibold">{who}</strong>.
+                {heading && (
+                  <>
+                    {' '}After that you play for <strong className="font-semibold" style={{ color: heading.color }}>{heading.name}</strong>.
+                  </>
+                )}
               </>
             )}
           </p>

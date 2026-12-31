@@ -122,6 +122,37 @@ test('someone not linked is told so and not counted; linking later counts them o
   assert.deepEqual(await counts(poll.id), [1, 0, 1]);
 });
 
+test('a login nobody linked counts by its server name: once per character, and not once somebody signs in for it', async () => {
+  const [pl] = await db.insert(s.players).values({ displayName: 'Lurker' }).returning();
+  const [acc] = await db.insert(s.accounts).values({ playerId: pl.id, rsn: 'Lurker', rsnNormalized: 'lurker' }).returning();
+  await db.insert(s.clanMemberships).values({ clanId, accountId: acc.id, kind: 'member' });
+  const as = async (poll: number, option: string, id: string, nick: string | null, username = 'x') =>
+    ((await lib.handlePollButton({ type: 3, guild_id: GUILD, member: { nick, user: { id, username } }, data: { custom_id: `pv:${poll}:${option}` } } as never)) as { data: { content: string } }).data.content;
+  const poll = await start();
+  const row = (await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) }))!;
+  assert.match(await as(poll.id, '1', '1070', null, 'LURKER'), /Counted as \*\*Lurker\*\*/);
+  assert.deepEqual(await counts(poll.id), [1, 0, 1]);
+  // They change it, still one vote; a second login using the name adds none.
+  await as(poll.id, '2', '1070', 'lurker');
+  assert.match(await as(poll.id, '1', '1071', 'Lurker'), /can’t match/);
+  assert.match(await as(poll.id, '1', '1072', 'Somebody'), /can’t match/);
+  assert.deepEqual(await counts(poll.id), [0, 1, 1]);
+  const { voters } = await lib.pollVoters(row);
+  assert.deepEqual(voters.filter((v) => v.counts).map((v) => [v.name, v.byName, v.options]), [['Lurker', true, ['2']]]);
+
+  // One cast before names were matched: the tick finds the character.
+  const old = await start();
+  await db.insert(s.clanPollVotes).values({ pollId: old.id, voterKey: 'd:1073', optionId: '1', source: 'discord' });
+  assert.deepEqual(await counts(old.id), [0, 0, 0]);
+  await lib.pollTick();
+  assert.deepEqual(await counts(old.id), [1, 0, 1]);
+
+  // Whoever signs in for the character speaks for it from then on.
+  await db.insert(s.users).values({ displayName: 'Real', playerId: pl.id, discordId: '1079' });
+  assert.deepEqual(await counts(old.id), [0, 0, 0]);
+  for (const id of [poll.id, old.id]) await lib.cancelPoll(id, clanId);
+});
+
 test('closing edits the message: the winner shows and the buttons go; later presses are refused', async () => {
   const m = await member('1004');
   const poll = await start();

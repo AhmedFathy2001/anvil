@@ -25,6 +25,11 @@ test('signed up: edit and withdraw while it is still theirs to take back', () =>
   assert.doesNotMatch(locked, /event-withdraw|Edit answers/);
 });
 
+test('signed up: the team they play for, or will once approved', () => {
+  assert.match(json(bingoSignupCard({ ...base, status: 'approved', team: { name: 'Reds', sure: true } }, 7, 'event:7', 'W', 'iron')), /You play for Reds/);
+  assert.match(json(bingoSignupCard({ ...base, status: 'pending', team: { name: 'Reds', sure: false } }, 7, 'event:7', 'W', 'iron')), /You’ll play for Reds once the host approves you/);
+});
+
 test('the public list shows names only when the host turned it on', () => {
   assert.doesNotMatch(json(bingoSignupCard(base, 7, 'event:7', 'W', 'iron')), /Signed up ·/);
   const s = json(bingoSignupCard({ ...base, names: ['Zezima', 'Lynx Titan'], count: 2 }, 7, 'event:7', 'W', 'iron'));

@@ -80,6 +80,40 @@ export async function clanTeamForAccount(eventId: number, accountId: number, exe
   return ensureClanTeam(eventId, home.clanId, exec);
 }
 
+export interface ClanSide {
+  id: number;
+  name: string;
+  color: string;
+}
+
+/**
+ * For a sign-up form on a board where each clan is a team: every clan's team, and the one each of
+ * these accounts plays for because it is a member of that clan. An account missing from `own` is a
+ * guest here, so it may ask for a team (event_signups.requested_team_id) and staff answer. Read only.
+ */
+export async function clanSidesFor(eventId: number, accountIds: number[]): Promise<{ teams: ClanSide[]; own: Map<number, ClanSide>; byClan: Map<number, ClanSide> }> {
+  const rows = (
+    await db
+      .select({ id: teams.id, name: teams.name, color: teams.color, clanId: teams.clanId })
+      .from(teams)
+      .where(and(eq(teams.eventId, eventId), isNotNull(teams.clanId)))
+      .orderBy(asc(teams.name))
+  ).map((t) => ({ clanId: t.clanId!, side: { id: t.id, name: t.name, color: t.color } }));
+  const byClan = new Map(rows.map((r) => [r.clanId, r.side]));
+  const homes = accountIds.length
+    ? await db
+        .select({ accountId: clanMemberships.accountId, clanId: clanMemberships.clanId })
+        .from(clanMemberships)
+        .where(and(inArray(clanMemberships.accountId, accountIds), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt)))
+    : [];
+  const own = new Map<number, ClanSide>();
+  for (const h of homes) {
+    const side = byClan.get(h.clanId);
+    if (side) own.set(h.accountId, side);
+  }
+  return { teams: rows.map((r) => r.side), own, byClan };
+}
+
 /** Put a player already on the board onto their own clan's team. */
 export async function seatOnClanTeam(opts: {
   eventId: number;

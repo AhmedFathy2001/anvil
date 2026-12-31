@@ -1,0 +1,75 @@
+// Signing up from the plugin's side panel for a board where each clan is a team: a member's team is
+// their own clan's and nothing asks them; a guest picks one, and approving them puts them on it.
+//
+// Run: npx tsx --test tests/clan-team-signup-db.test.ts
+
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+
+import { dropDatabase, loadDb, resetDatabase, useTestDatabase } from './helpers/testDb.ts';
+
+const DB = useTestDatabase('clan-team-signup');
+
+let db: Awaited<ReturnType<typeof loadDb>>['db'];
+let pool: Awaited<ReturnType<typeof loadDb>>['pool'];
+let s: Awaited<ReturnType<typeof loadDb>>['schema'];
+let panel: typeof import('../src/lib/pluginUi/signupPanel.ts');
+let E = 0;
+const team: Record<string, number> = {};
+const seat: Record<string, number> = {};
+const user: Record<string, number> = {};
+
+const req = (who: string) => new Request('https://example.test/api/plugin/ui?clan=host', { headers: { Authorization: `Bearer tok-${who}`, 'X-Anvil-Text-Input': '1' } });
+const form = async (who: string) => JSON.stringify(await panel.bingoSignupForm(req(who), { event: String(E) }));
+const send = async (who: string, fields: Record<string, string> = {}) =>
+  JSON.stringify(await panel.bingoSignupAct(req(who), { event: String(E) }, { acct: String(seat[who]), ...fields }, async (_r, a) => ({ ui: { t: 'text', text: JSON.stringify(a) } }) as never));
+const signupOf = (who: string) => db.query.eventSignups.findFirst({ where: eq(s.eventSignups.userId, user[who]) });
+
+before(async () => {
+  await resetDatabase(DB);
+  ({ db, pool, schema: s } = await loadDb());
+  panel = await import('../src/lib/pluginUi/signupPanel.ts');
+  const clans = await db.insert(s.hosts).values([{ slug: 'host', name: 'Host', status: 'active' }, { slug: 'rival', name: 'Rival', status: 'active' }]).returning();
+  const [host, rival] = clans.map((c) => c.id);
+  E = (await db.insert(s.events).values({ clanId: host, name: 'Clash', boardSize: 3, teamFormation: 'per_clan', startDate: new Date(Date.now() + 9 * 86400_000).toISOString() }).returning())[0].id;
+  await db.insert(s.eventCohosts).values({ eventId: E, clanId: rival, status: 'accepted' });
+  for (const t of await db.insert(s.teams).values([{ eventId: E, clanId: host, name: 'Host team', color: '#c00' }, { eventId: E, clanId: rival, name: 'Rival team', color: '#00c' }]).returning()) team[t.name] = t.id;
+  for (const [name, clan, kind] of [['Homer', host, 'member'], ['Visitor', rival, 'member'], ['Drifter', host, 'guest']] as const) {
+    const [p] = await db.insert(s.players).values({ displayName: name }).returning();
+    const [u] = await db.insert(s.users).values({ displayName: name, discordId: `d-${name}`, playerId: p.id, pluginTokenHash: createHash('sha256').update(`tok-${name}`).digest('hex') }).returning();
+    const now = new Date().toISOString();
+    const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn: name, rsnNormalized: name.toLowerCase(), claimedAt: now, verifiedAt: now, verificationMethod: 'plugin' }).returning();
+    const [m] = await db.insert(s.clanMemberships).values({ clanId: clan, accountId: a.id, kind }).returning();
+    user[name] = u.id;
+    seat[name] = m.id;
+  }
+});
+
+after(async () => {
+  await pool.end();
+  await dropDatabase(DB);
+});
+
+test('a member is told their team and never asked, and asking for another changes nothing', async () => {
+  const f = await form('Homer');
+  assert.match(f, /You’ll play for Host team, your clan’s team/);
+  assert.doesNotMatch(f, /"name":"team"/);
+  assert.match(await send('Homer', { team: String(team['Rival team']) }), /You’ll play for Host team once the host approves you/);
+  assert.equal((await signupOf('Homer'))?.requestedTeamId, null);
+});
+
+test('a co-host’s own member goes with their clan', async () => {
+  assert.match(await form('Visitor'), /You’ll play for Rival team/);
+});
+
+test('a guest picks a team, and it is theirs once approved', async () => {
+  const f = await form('Drifter');
+  assert.match(f, /"name":"team"/);
+  assert.match(f, new RegExp(`"value":"${team['Host team']}"`), 'the clan they guest in to start with');
+  assert.match(await send('Drifter', { team: String(team['Rival team']) }), /You’ll play for Rival team once/);
+  assert.equal((await signupOf('Drifter'))?.requestedTeamId, team['Rival team']);
+  const state = await panel.bingoSignupState(req('Drifter'), E);
+  assert.deepEqual(state?.team, { name: 'Rival team', sure: false });
+});

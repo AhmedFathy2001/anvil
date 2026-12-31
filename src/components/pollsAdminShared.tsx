@@ -30,7 +30,7 @@ export interface AdminPoll {
   made: { id: number; title: string; startDate: string; endDate: string }[];
 }
 export interface Voters {
-  voters: { key: string; name: string; via: 'site' | 'discord'; at: string; counts: boolean; options: string[] }[];
+  voters: { key: string; name: string; via: 'site' | 'discord'; at: string; counts: boolean; byName: boolean; options: string[] }[];
   members: number;
 }
 export interface View {

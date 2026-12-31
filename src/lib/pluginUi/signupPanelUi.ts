@@ -15,6 +15,8 @@ export interface BingoSignupState {
   /** A form is there to fill (a seat to sign up with). False: say why instead. */
   canSign: boolean;
   noSeat: boolean;
+  /** The team they are on (`sure`) or will be on once the host says yes; null when there isn't one yet. */
+  team?: { name: string; sure: boolean } | null;
   /** Who's signed up, when the host shows the list (rules.signupFields.publicList); else null. */
   names: string[] | null;
   count: number;
@@ -26,6 +28,7 @@ export function bingoSignupCard(s: BingoSignupState, eventId: number, backTo: st
   const out: Node[] = [];
   if (s.status) {
     out.push(row(chip(s.status === 'approved' ? 'Signed up ✓' : 'Signed up', s.status === 'approved' ? 'green' : 'gold'), s.status === 'pending' ? muted('waiting for the host') : undefined, undefined, { gap: 6 }));
+    if (s.team) out.push(muted(s.team.sure ? `You play for ${s.team.name}` : `You’ll play for ${s.team.name} once the host approves you`, { wrap: CARD_W }));
     const acts: Node[] = [];
     if (s.open) acts.push(button('Edit answers', form, 'Change what you told the host'));
     if (s.canWithdraw) acts.push(button('Withdraw', { a: 'post', act: 'event-withdraw', args: { event: String(eventId), back: backTo, backLabel, clan } }, 'Take your name off this event'));

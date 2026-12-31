@@ -9,6 +9,7 @@ import type { EventTabsData } from '@/lib/eventTabs';
 import type { EventStaffTabs } from '@/lib/eventStaffTabs';
 import { isActive } from '@/components/shell/RailGroups';
 import { withClanPrefix } from '@/lib/clanScopedPaths';
+import { useTabBadges } from '@/lib/tabBadges';
 import { OPEN_RULES } from '@/components/eventFrame/HowItCounts';
 
 /** 'staff': a staff page of the event, where none of the players' tabs is the one open. */
@@ -56,6 +57,8 @@ export default function EventTabs({
     return () => window.removeEventListener(OPEN_RULES, show);
   }, [rules]);
   const here = useClanRelativePath();
+  const counted = useTabBadges();
+  const badgeOf = (t: EventStaffTabs['tabs'][number]) => shown(counted[t.href] ?? t.badge);
   const prefix = useClanPrefixValue();
   const router = useRouter();
   const showRules = !!rules || hasRules;
@@ -234,7 +237,7 @@ export default function EventTabs({
 }
 
 /** The number or word beside a staff tab, or null when it has nothing to say. */
-const badgeOf = (t: EventStaffTabs['tabs'][number]) => (t.badge != null && t.badge !== 0 && t.badge !== '' && t.badge !== 'none' ? t.badge : null);
+const shown = (badge: EventStaffTabs['tabs'][number]['badge']) => (badge != null && badge !== 0 && badge !== '' && badge !== 'none' ? badge : null);
 
 const BOARD = 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z';
 const TEAM = 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.3M18 14.3c2.2.8 3.5 2.9 3.5 5.7';
