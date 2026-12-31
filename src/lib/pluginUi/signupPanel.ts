@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { eventSignups, events, surveyQuestions, teams } from '@/db/schema';
+import { eventParticipants, eventSignups, events, surveyQuestions, teams } from '@/db/schema';
 import { verifyPluginTokenUser, resolvePluginMember } from '@/lib/auth';
 import { BOSSES, SKILLS } from '@/lib/constants';
 import { canSeeClan } from '@/lib/clanAccess';
@@ -22,6 +22,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { signedUpNames } from '@/lib/signupPublicList';
 import { formatHoursRange, parseProfile, TIMEZONE_OPTIONS, signupWindowState, type HoursRange, type SignupProfile } from '@/lib/signup';
 import { RATING_MAX, toQuestionView, validateAnswers, type SurveyQuestionView } from '@/lib/survey';
+import { clanSidesFor } from '@/lib/perClanTeams';
 import { isTeamFull, placementOf } from '@/lib/teamPlacement';
 import { teamLoads } from '@/lib/teamPlacementDb';
 
@@ -76,6 +77,23 @@ async function windowOf(event: typeof events.$inferSelect) {
   return signupWindowState({ signupOpensAt: event.signupOpensAt, signupDeadline: event.signupDeadline, startDate: event.startDate, signupsEnabled: event.signupsEnabled, hostKind: friendsKind });
 }
 
+/** The team this entry is on, or on a clan-team board the one it goes onto when the host says yes. */
+async function teamOf(event: typeof events.$inferSelect, live: (typeof eventSignups.$inferSelect)[], seats: { id: number; accountId: number }[]): Promise<BingoSignupState['team']> {
+  const [on] = await db
+    .select({ name: teams.name })
+    .from(eventParticipants)
+    .innerJoin(teams, eq(teams.id, eventParticipants.teamId))
+    .where(and(eq(eventParticipants.eventId, event.id), inArray(eventParticipants.clanMemberId, live.map((r) => r.clanMemberId))))
+    .limit(1);
+  if (on) return { name: on.name, sure: true };
+  if (event.teamFormation !== 'per_clan') return null;
+  const mine = seats.filter((s) => live.some((r) => r.clanMemberId === s.id)).map((s) => s.accountId);
+  const sides = await clanSidesFor(event.id, mine);
+  const asked = live.find((r) => r.status === 'pending' && r.requestedTeamId != null)?.requestedTeamId;
+  const side = mine.map((id) => sides.own.get(id)).find(Boolean) ?? sides.teams.find((t) => t.id === asked);
+  return side ? { name: side.name, sure: false } : null;
+}
+
 export async function bingoSignupState(request: Request, eventId: number): Promise<BingoSignupState | null> {
   const event = await boardFor(request, eventId);
   if (!event) return null;
@@ -87,6 +105,7 @@ export async function bingoSignupState(request: Request, eventId: number): Promi
   const live = mine.filter((r) => r.status === 'pending' || r.status === 'approved');
   const status = live.some((r) => r.status === 'approved') ? 'approved' : live.length ? 'pending' : null;
   const seats = me?.playerId != null ? (await signupSeatsFor(event, me.playerId)).filter(mayJoinWith) : [];
+  const team = live.length ? await teamOf(event, live, seats) : null;
   const shown = parseEventRules(event.rules).signupFields.publicList;
   const names = shown ? await signedUpNames(eventId) : null;
   return {
@@ -96,6 +115,7 @@ export async function bingoSignupState(request: Request, eventId: number): Promi
     canWithdraw: !!status && window.open && event.draftStatus === 'none',
     canSign: !!me && seats.length > 0,
     noSeat: !!me && seats.length === 0,
+    team,
     names,
     count: names ? names.length : 0,
   };
@@ -219,6 +239,27 @@ export async function bingoSignupForm(request: Request, a: Args, error: string |
     }
   }
 
+  // Each clan is a team: a member's is settled by their clan, a guest says who they'd like to play for.
+  if (event.teamFormation === 'per_clan') {
+    const sides = await clanSidesFor(eventId, seats.map((s) => s.accountId));
+    const settled = seats.map((s) => sides.own.get(s.accountId));
+    if (sides.teams.length && settled.every(Boolean)) {
+      const same = new Set(settled.map((t) => t!.id)).size === 1;
+      parts.push(gap(4), muted(same ? `You’ll play for ${settled[0]!.name}, your clan’s team.` : `Each clan is a team: ${seats.map((s, i) => `${s.rsn} plays for ${settled[i]!.name}`).join(', ')}.`, { wrap: CARD_W }));
+    } else if (sides.teams.length) {
+      const guest = seats.find((s) => !sides.own.has(s.accountId))!;
+      const was = live[0]?.requestedTeamId ?? sides.byClan.get(guest.clanId)?.id;
+      parts.push(gap(4), text('Team you’d like', 'white', { font: 'small' }), {
+        t: 'input',
+        name: 'team',
+        kind: 'select',
+        options: [{ v: '', label: 'No preference' }, ...sides.teams.map((t) => ({ v: String(t.id), label: t.name }))],
+        value: val('team', was ? String(was) : ''),
+      });
+      parts.push(small(settled.some(Boolean) ? 'Characters in one of these clans always play for it.' : 'The host has the last word.', FAINT, { wrap: CARD_W }));
+    }
+  }
+
   if (fields.availability) {
     const grid: Node[] = [];
     for (const h of HOURS) {
@@ -326,9 +367,9 @@ export async function bingoSignupAct(request: Request, a: Args, f: Args, home: (
   keepHidden(body, priorProfile, parseEventRules(event.rules).signupFields, hasTextInput(request));
   if (!hasTextInput(request)) (body.profile as { answers: Record<string, unknown> }).answers = keepTyped(questions, priorProfile.answers, body.profile!.answers as Record<string, unknown>);
   const res = await submitEventSignup({ userId: me.userId, playerId: me.playerId }, eventId, body);
-  const out = (await res.json().catch(() => ({}))) as { error?: string; team?: { name: string } | null; held?: boolean };
+  const out = (await res.json().catch(() => ({}))) as { error?: string; team?: { name: string } | null; headingFor?: { name: string } | null; held?: boolean };
   if (!res.ok) return bingoSignupForm(request, a, out.error ?? 'That didn’t go through — try again.', f);
-  const note = prior ? 'Saved ✓' : out.team ? `You’re in ✓ — on ${out.team.name}` : 'You’re signed up ✓';
+  const note = prior ? 'Saved ✓' : out.team ? `You’re in ✓ — on ${out.team.name}` : out.headingFor ? `Signed up ✓ You’ll play for ${out.headingFor.name} once the host approves you.` : 'You’re signed up ✓';
   return backHome(request, a, home, note);
 }
 

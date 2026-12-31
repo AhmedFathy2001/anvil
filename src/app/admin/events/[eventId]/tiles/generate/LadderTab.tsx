@@ -7,12 +7,13 @@ import { useEffect, useState } from 'react';
 import Input from '@/components/Input';
 import { amountText, DIFFICULTIES, hoursText, PACES, nextSeed, rowOf, setPoints, titleOf, deal, type Difficulty } from '@/lib/boardGen/deal';
 import { dealLadders, dropPay, extraPoints, groupLevel, groupPoints, groupSize, HOURS_A_DAY, huntHours, isLongShot, LADDER_KINDS, levelSplit, nextStep, pacedPool, partyFor, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
-import { activePlayers, DEFAULT_TEAM, LENGTHS, MAX_TEAM, shortFor } from '@/lib/boardGen/board';
+import { activePlayers, LENGTHS, MAX_TEAM, shortFor } from '@/lib/boardGen/board';
 import type { GeneratorData, Pace } from '@/lib/boardGen/types';
 import { LEVELS, type ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { cn } from '@/lib/utils';
 import { DEFAULT_DAYS } from './BoardTab';
+import { TeamField } from '@/components/boardGen/Board';
 import { btn, btnGold, Facts, Field, LeftOut, LevelGuide, LevelTag, link, Pic, Seg, useUndo } from '@/components/boardGen/parts';
 
 interface State {
@@ -54,7 +55,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
       groups: [],
       difficulty: 'mid',
       pace: data.habits?.pace ?? 'regular',
-      settings: { days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? DEFAULT_TEAM))), steps: 3, perLevel: levelSplit('mid', Math.min(100, data.room)), kinds: { count: true, xp: true, feat: true, drop: true }, out: [] },
+      settings: { days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))), steps: 3, perLevel: levelSplit('mid', Math.min(100, data.room)), kinds: { count: true, xp: true, feat: true, drop: true }, out: [] },
     }, seed),
   );
   const [sel, setSel] = useState<string | null>(null);
@@ -173,11 +174,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
             <Seg label="How long it runs" value={settings.days} options={LENGTHS.slice(1)} onChange={(days) => change({ days })} />
           </Field>
         )}
-        {data.teamSize == null && (
-          <Field label="Players on a team">
-            <Seg label="Players on a team" value={settings.team} options={[3, 5, 10, 20, 40].map((n) => [n, String(n)] as const)} onChange={(team) => change({ team })} />
-          </Field>
-        )}
+        <TeamField value={settings.team} onChange={(team) => change({ team })} />
         <Field label="How sweaty your clan is">
           <Seg<Pace> label="How sweaty your clan is" value={state.pace} options={PACES.map((p) => [p.key, p.name] as const)} onChange={(pace) => set(redeal({ ...state, pace }, state.seed))} />
         </Field>
@@ -323,7 +320,7 @@ function HuntFacts({ groups, total, points, days, team, pace, pay }: { groups: L
           ['Tiles', total],
           ['Points', points.toLocaleString('en')],
           ['All of it, everyone added up', `${Math.round(all).toLocaleString('en')} hours`],
-          [`${playing < team ? `${playing} of ${team} playing` : `${team} players`}, ${HOURS_A_DAY[pace]} h a day`, `about ${Math.min(100, Math.round((huntHours({ team, days, pace }) / all) * 100))}% of it`],
+          [`${playing < team ? `${playing} of ${team} playing` : `${team} ${team === 1 ? 'player' : 'players'}`}, ${HOURS_A_DAY[pace]} h a day`, `about ${Math.min(100, Math.round((huntHours({ team, days, pace }) / all) * 100))}% of it`],
           ['Most points in one place', `${top.name}, ${((groupPoints(top, pay) / points) * 100).toFixed(1)}%`],
           ['Long shots, in red', sum(groups.map((g) => g.extras.filter((t) => isLongShot(t, days)).length))],
         ]}

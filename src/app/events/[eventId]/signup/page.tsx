@@ -23,6 +23,7 @@ import SignupForm from './SignupForm';
 import { memberAccounts } from '@/lib/entryFee';
 import { standardFee } from '@/lib/entryFeeMath';
 import { toQuestionView } from '@/lib/survey';
+import { clanSidesFor } from '@/lib/perClanTeams';
 import { isTeamFull, placementOf } from '@/lib/teamPlacement';
 import { loadAccountEvidence } from '@/lib/capabilityDb';
 import { activitySpecs } from '@/lib/capabilityData';
@@ -78,7 +79,7 @@ export default async function EventSignupPage({
   // Arrived through a team's invite link (lib/teamInvites). The token is re-checked when the form
   // posts — this only decides whether to SAY where they're heading, so a stale link can't promise
   // a seat it no longer has.
-  let invite: { token: string; teamName: string } | null = null;
+  let invite: { token: string; teamId: number; teamName: string } | null = null;
   let lateInvite = false;
   if (isWellFormedToken(inviteToken)) {
     const row = await db.query.teamInvites.findFirst({ where: eq(teamInvites.token, inviteToken!) });
@@ -94,7 +95,7 @@ export default async function EventSignupPage({
     if (checkInvite(row, { now: new Date().getTime(), eventId: id, signupsOpen: effective.open }).ok && row) {
       lateInvite = !window.open && effective.open;
       const team = await db.query.teams.findFirst({ where: eq(teams.id, row.teamId) });
-      if (team) invite = { token: row.token, teamName: team.name };
+      if (team) invite = { token: row.token, teamId: team.id, teamName: team.name };
     }
   }
 
@@ -272,7 +273,7 @@ export default async function EventSignupPage({
   // better answer to "which team", so it wins.
   const myAccountIds = myAccounts.map((a) => a.id);
   let seatedTeamId: number | null = null;
-  if ((eventRules.teamChoice || placement !== 'draft') && myAccountIds.length > 0) {
+  if (myAccountIds.length > 0) {
     const seat = await db
       .select({ teamId: eventParticipants.teamId })
       .from(eventParticipants)
@@ -281,12 +282,21 @@ export default async function EventSignupPage({
     seatedTeamId = seat[0]?.teamId ?? null;
   }
 
-  // Shown on an auto / solo board ("Your team: Team 3"), and lets a full team stay pickable for the
+  // Shown on the signed-up card ("Drenvox plays for Team 3"), and lets a full team stay pickable for the
   // person already on it.
   const seatedTeam =
     seatedTeamId != null
       ? ((await db.query.teams.findFirst({ columns: { id: true, name: true, color: true }, where: eq(teams.id, seatedTeamId) })) ?? null)
       : null;
+
+  // Each clan is a team: which one each of their characters plays for, and the choice for a guest.
+  const sides = event.teamFormation === 'per_clan' && !invite ? await clanSidesFor(event.id, seatRows.map((s) => s.accountId)) : null;
+  const clanSides = sides?.teams.length
+    ? {
+        own: Object.fromEntries(seatRows.flatMap((s) => { const t = sides.own.get(s.accountId); return t ? [[s.id, t] as const] : []; })),
+        hostTeamId: sides.byClan.get(event.clanId)?.id ?? null,
+      }
+    : null;
 
   // A creator space's event: no member list to be missing from, so no "guest" wording either.
   // A streamed event (a creator space's, or a Streaming clan's open to viewers) gets the viewer's join flow.
@@ -306,15 +316,15 @@ export default async function EventSignupPage({
   return (
     <div className="max-w-2xl mx-auto">
       <EventApiHost eventId={event.id} prefix={apiPrefix} />
-      <div className="flex items-center gap-2 mb-2">
+      <div className={`flex items-center gap-2 ${isEditingActive ? 'mb-5' : 'mb-2'}`}>
         <span className="w-1 h-7 bg-gold rounded-full" />
-        <h1 className="text-2xl sm:text-3xl font-bold text-gold break-words min-w-0">Sign up: {event.name}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold text-gold break-words min-w-0">{isEditingActive ? event.name : `Sign up: ${event.name}`}</h1>
       </div>
-      <p className="text-sm text-text-muted mb-6">
+      {!isEditingActive && <p className="text-sm text-text-muted mb-6">
         {maxAccounts > 1
           ? `Pick ${event.maxAccountsPerPerson === 0 ? 'any' : `up to ${maxAccounts}`} of your linked accounts — they all play on the same team, and every one is tracked for this event.`
           : "One sign-up per Discord account. Pick the RSN you'll play with — that's the only account that'll be tracked for this event."}
-      </p>
+      </p>}
 
       <PrizePoolHero
         prizePool={prizePool}
@@ -342,8 +352,11 @@ export default async function EventSignupPage({
                 mode: placement === 'pick' ? 'pick' : 'request',
                 cap: placement === 'pick' ? event.teamCap : null,
               }
-            : null
+            : clanSides && sides
+              ? { teams: sides.teams, requestedTeamId: signup?.requestedTeamId ?? clanSides.hostTeamId, mode: 'clan' }
+              : null
         }
+        clanSides={clanSides?.own ?? null}
         placement={invite ? null : placement}
         seatedTeam={seatedTeam}
         event={{
@@ -367,6 +380,7 @@ export default async function EventSignupPage({
                 profile: parseProfile(signup.profileData),
                 signedUpAt: signup.signedUpAt,
                 updatedAt: signup.updatedAt,
+                requestedTeamId: signup.requestedTeamId,
               }
             : null
         }

@@ -15,6 +15,8 @@ import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { getTierBands } from '@/lib/pluginConfig';
 import { listLibrary } from '@/lib/tileLibrary';
+import { guessTeamSize } from '@/lib/expectedTeam';
+import { DEFAULT_TEAM, MAX_TEAM } from './board';
 import { clanHabits } from './habitsDb';
 import { buildPool, familiesOf, ownTasks } from './pool';
 import { huntSets, setsOn, withSets } from './sets';
@@ -29,7 +31,7 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
   // clan-scope: ok, the route proved the event is this clan's.
   const rows = (await db.select().from(tiles).where(eq(tiles.eventId, event.id))).sort((a, b) => a.position - b.position);
   const board = rows.filter((t) => !isPart(t));
-  const { opts } = await effortOptionsFor(event, clanId, board);
+  const { opts, team } = await effortOptionsFor(event, clanId, board);
   const rates = { ratesOverride: opts.ratesOverride, raidRatesOverride: opts.raidRatesOverride };
   const pool = buildPool(rates);
   // A preset, never worth failing the generator over.
@@ -73,6 +75,7 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
     room: blanks + (grows ? Math.max(0, limit - rows.length) : 0),
     days: opts.eventDays ?? null,
     teamSize: opts.teamSize ?? null,
+    teamGuess: Math.min(MAX_TEAM, guessTeamSize(team, DEFAULT_TEAM)),
     habits,
     ownWithoutTime: own.withoutTime,
   };

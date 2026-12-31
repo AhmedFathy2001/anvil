@@ -2416,6 +2416,13 @@
       "when": 1797538414000,
       "tag": "0419_event_settings_access",
       "breakpoints": true
+    },
+    {
+      "idx": 413,
+      "version": "7",
+      "when": 1797624814000,
+      "tag": "0420_poll_vote_name_match",
+      "breakpoints": true
     }
   ]
 }

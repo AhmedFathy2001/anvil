@@ -217,6 +217,8 @@ export interface Vote {
   voterKey: string;
   optionId: string;
   source: 'site' | 'discord';
+  /** The clan character's player an unlinked Discord login was matched to by name. */
+  matchedPlayerId?: number | null;
 }
 
 /**

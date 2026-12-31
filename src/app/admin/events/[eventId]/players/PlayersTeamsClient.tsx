@@ -15,6 +15,7 @@ import PlayerBaselineEditor from '@/components/PlayerBaselineEditor';
 import PlayerDrawer, { type DrawerSignup } from './PlayerDrawer';
 import { useDialog } from '@/components/Confirm';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
+import { useTabBadge } from '@/lib/tabBadges';
 import { joinCounts, joinSteps, PAID } from '@/lib/joinFlow';
 import { draftTurnOrder } from '@/lib/draft';
 import { nextTeamColour, type TeamPlacement } from '@/lib/teamPlacement';
@@ -148,6 +149,7 @@ export default function PlayersTeamsClient({
 
   const steps = useMemo(() => joinSteps(event), [event]);
   const counts = useMemo(() => joinCounts(event, signups ?? [], players), [event, signups, players]);
+  useTabBadge(`/admin/events/${event.id}/players`, signups === null ? null : counts.waiting > 0 ? `${counts.waiting} new` : counts.signedUp);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const pool = players.filter((p) => p.teamId == null);
   const waiting = (signups ?? []).filter((s) => s.status === 'pending');

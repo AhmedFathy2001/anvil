@@ -239,6 +239,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   // ── Named by the person (players) ───────────────────────────────────────────────────────────────
   e('account_ownership_claims', 'claimant_player_id', 'player', 'delete', 'fk', 'their claim on a character'),
   e('account_ownership_claims', 'owner_player_id', 'player', 'delete', 'fk', 'a claim made against them'),
+  e('clan_poll_votes', 'matched_player_id', 'player', 'detach', 'fk', 'an unlinked Discord login’s poll vote that a character nobody had signed in for was counted under; the vote is that login’s, not theirs'),
   e('character_reports', 'claimant_player_id', 'player', 'detach', 'fk', 'who asked for somebody else’s character'),
   e('clan_bans', 'player_id', 'player', 'delete', 'fk',
     'A BAN SURVIVES, BUT NOT HERE. Before the person is deleted, a ban still in force is copied to banned_discord_ids (Discord id, clan, date, and the clan’s own reason with their Discord id and name taken out); these rows then go with the person. A lifted ban is simply deleted.'),

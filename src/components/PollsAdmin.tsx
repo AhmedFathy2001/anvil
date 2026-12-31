@@ -312,14 +312,14 @@ function WhoVoted({ poll }: { poll: AdminPoll }) {
   const left = data.voters.filter((v) => !v.counts);
   const onSite = counted.filter((v) => v.via === 'site').length;
   const long = poll.options.some((o) => counted.filter((v) => v.options.includes(o.id)).length > NAMES_SHOWN);
-  const who = (list: Voters['voters']) => (all ? list : list.slice(0, NAMES_SHOWN)).map((v) => v.name).join(', ') + (!all && list.length > NAMES_SHOWN ? ` and ${list.length - NAMES_SHOWN} more` : '');
+  const who = (list: Voters['voters']) => (all ? list : list.slice(0, NAMES_SHOWN)).map((v) => (v.byName ? `${v.name} (by Discord name)` : v.name)).join(', ') + (!all && list.length > NAMES_SHOWN ? ` and ${list.length - NAMES_SHOWN} more` : '');
   return (
     <div className="rounded-lg bg-brown-dark p-3.5 text-sm">
       <p>
         <b className="font-semibold">
           {counted.length} of {data.members.toLocaleString()}
         </b>{' '}
-        linked members voted{counted.length > 0 && `: ${onSite} on the site, ${counted.length - onSite} in Discord`}.
+        members voted{counted.length > 0 && `: ${onSite} on the site, ${counted.length - onSite} in Discord`}.
       </p>
       <dl className="mt-3 space-y-2.5">
         {poll.options.map((o) => {
@@ -339,7 +339,7 @@ function WhoVoted({ poll }: { poll: AdminPoll }) {
               Not counted <span className="font-normal text-text-muted">{left.length}</span>
             </dt>
             <dd className="break-words text-text-muted">
-              {left.slice(0, all ? undefined : NAMES_SHOWN).map((v) => `${v.name} (${poll.options.filter((o) => v.options.includes(o.id)).map((o) => o.label).join(', ')})`).join(', ')}. Anvil can’t match them to a clan member. Their vote counts once they sign in with that Discord and link a character.
+              {left.slice(0, all ? undefined : NAMES_SHOWN).map((v) => `${v.name} (${poll.options.filter((o) => v.options.includes(o.id)).map((o) => o.label).join(', ')})`).join(', ')}. Their Discord name isn’t a character in the clan. Their vote counts once their name in the server matches their character, or they sign in with that Discord and link it.
             </dd>
           </div>
         )}

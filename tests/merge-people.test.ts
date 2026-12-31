@@ -72,6 +72,8 @@ test('everything that names the person moves, and the empty row goes', async () 
     claimantPlayerId: ghost,
     kind: 'claim_request',
   });
+  const [poll] = await db.insert(s.clanPolls).values({ clanId, kind: 'staff', status: 'open', question: 'Next?', options: '[]' }).returning();
+  await db.insert(s.clanPollVotes).values({ pollId: poll.id, voterKey: 'd:1', optionId: '1', source: 'discord', matchedPlayerId: ghost });
 
   // The login half: a person with nothing but a Discord account.
   const human = await person('hyperi0n');
@@ -132,6 +134,11 @@ test('everything that names the person moves, and the empty row goes', async () 
     1,
   );
   assert.equal((await db.select().from(s.eventInvites).where(eq(s.eventInvites.playerId, human))).length, 1);
+  assert.equal(
+    (await db.select().from(s.clanPollVotes).where(eq(s.clanPollVotes.matchedPlayerId, human))).length,
+    1,
+    'a poll vote matched to the character by name',
+  );
   assert.equal(
     (await db.select().from(s.characterReports).where(eq(s.characterReports.claimantPlayerId, human))).length,
     1,
@@ -319,6 +326,7 @@ test('no table references a person without mergePeople knowing about it', () => 
     'users',
     'clanBans',
     'clanJoinRequests',
+    'clanPollVotes',
     'clanRecruitRequests',
     'eventInvites',
     'characterReports',

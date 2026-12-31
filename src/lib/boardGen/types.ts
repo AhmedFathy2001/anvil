@@ -134,8 +134,10 @@ export interface GeneratorData {
   room: number;
   /** Length in days; null when the event has no dates yet. */
   days: number | null;
-  /** Players per team, once teams have players. */
+  /** Players per team once the line-up is settled; null while people can still join. */
   teamSize: number | null;
+  /** Where the "Players on a team" question starts while it isn't settled. */
+  teamGuess: number;
   /** How the clan has been playing lately; null when too few members are tracked to tell. */
   habits: ClanHabits | null;
   /** The clan's library tasks Anvil has no time for, so it can't deal them. */

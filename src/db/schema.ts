@@ -7931,6 +7931,8 @@ export const clanPollVotes = pgTable('clan_poll_votes', {
   voterKey: text('voter_key').notNull(),
   optionId: text('option_id').notNull(),
   source: text('source').notNull(), // 'site' | 'discord' | 'pick'
+  // An unlinked Discord login matched by its server name to a clan character without a login (0420, lib/clanPollsDb).
+  matchedPlayerId: integer('matched_player_id').references(() => players.id, { onDelete: 'set null' }),
   createdAt: text('created_at').default(utcNow).notNull(),
 }, (table) => [uniqueIndex('clan_poll_votes_unique').on(table.pollId, table.voterKey, table.optionId, table.source)]);
 

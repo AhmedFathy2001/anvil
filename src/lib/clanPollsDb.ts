@@ -13,7 +13,7 @@
 // its own bot keeps Discord's native poll, whose clicks and counts only Discord can change.
 // Every status change is a conditional update, so two overlapping ticks never do the same thing twice.
 
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lte, notExists, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanPolls, clanPollVotes, clanRoster, hosts, settings, players, users, weeklyCompetitions } from '@/db/schema';
@@ -76,7 +76,8 @@ import { checkCountsOn, HCW_COFFER_SETTING_KEY, parsePrizeCurrency, prizeCurrenc
 import { parseCompetitionMode } from '@/lib/competitionTeams';
 import { setWeeklyPool } from '@/lib/coffer';
 import { discordRest, getBotCredentials, getBotTokenSource } from '@/lib/discord-roles';
-import { CALLBACK_TYPE, invokerId, MESSAGE_FLAGS, type ActionRow, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
+import { normalizeRsn } from '@/lib/auth';
+import { CALLBACK_TYPE, invokerId, invokerNames, MESSAGE_FLAGS, type ActionRow, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
 import { clanPageUrl } from '@/lib/eventLinks';
 import { appEmojis, emojiName, type AppEmoji, type EmojiWanted } from '@/lib/discordAppEmojis';
 import { eventTypeRefusal } from '@/lib/eventTypeRollout';
@@ -154,6 +155,58 @@ async function rosterKeys(clanId: number, keys: string[]): Promise<Set<string>> 
   return new Set(rows.map((r) => `p:${r.playerId}`));
 }
 
+/** Nobody signs in as this roster row's player: only then may a Discord name speak for the character. */
+const noLogin = () => notExists(db.select({ one: sql`1` }).from(users).where(eq(users.playerId, clanRoster.playerId)));
+
+/** The clan character one of these Discord names spells, if nobody has signed in for it. */
+async function characterNamed(clanId: number, names: string[]): Promise<{ playerId: number; rsn: string } | null> {
+  const wanted = [...new Set(names.map(normalizeRsn).filter(Boolean))];
+  if (wanted.length === 0) return null;
+  const rows = await db
+    .select({ playerId: clanRoster.playerId, rsn: clanRoster.rsn, name: clanRoster.rsnNormalized })
+    .from(clanRoster)
+    .where(and(eq(clanRoster.clanId, clanId), inArray(clanRoster.rsnNormalized, wanted), isNull(clanRoster.leftAt), noLogin()));
+  const hit = wanted.map((w) => rows.find((r) => r.name === w)).find((r) => r?.playerId != null);
+  return hit ? { playerId: hit.playerId!, rsn: hit.rsn } : null;
+}
+
+/**
+ * Who each vote on a members-only poll counts for: voter key to player. A linked voter with a seat, or an
+ * unlinked Discord login whose name matched a character nobody has signed in for. One vote per player.
+ */
+async function countedVoters(clanId: number, votes: Pick<Vote, 'voterKey' | 'matchedPlayerId'>[]): Promise<Map<string, number>> {
+  const linked = await rosterKeys(clanId, votes.map((v) => v.voterKey));
+  const out = new Map([...linked].map((k) => [k, Number(k.slice(2))]));
+  const loose = votes.filter((v) => v.matchedPlayerId != null && !linked.has(v.voterKey));
+  if (loose.length === 0) return out;
+  const rows = await db
+    .selectDistinct({ playerId: clanRoster.playerId })
+    .from(clanRoster)
+    .where(and(eq(clanRoster.clanId, clanId), inArray(clanRoster.playerId, loose.map((v) => v.matchedPlayerId!)), isNull(clanRoster.leftAt), noLogin()));
+  const free = new Set(rows.map((r) => r.playerId));
+  for (const v of loose) {
+    if (out.has(v.voterKey) || !free.has(v.matchedPlayerId!)) continue;
+    free.delete(v.matchedPlayerId!);
+    out.set(v.voterKey, v.matchedPlayerId!);
+  }
+  return out;
+}
+
+/** Match the unlinked Discord logins on a poll to clan characters by the names Discord has for them. */
+async function matchLooseVotes(poll: PollRow): Promise<void> {
+  if (!poll.rosterOnly) return;
+  // clan-scope: global -- one poll's votes; the caller has the poll.
+  const rows = await db
+    .selectDistinct({ key: clanPollVotes.voterKey })
+    .from(clanPollVotes)
+    .where(and(eq(clanPollVotes.pollId, poll.id), like(clanPollVotes.voterKey, 'd:%'), isNull(clanPollVotes.matchedPlayerId)));
+  for (const [id, names] of await discordNames(poll.clanId, rows.map((r) => r.key.slice(2)))) {
+    const c = await characterNamed(poll.clanId, names);
+    // clan-scope: global -- the same poll's votes.
+    if (c) await db.update(clanPollVotes).set({ matchedPlayerId: c.playerId }).where(and(eq(clanPollVotes.pollId, poll.id), eq(clanPollVotes.voterKey, `d:${id}`)));
+  }
+}
+
 export async function isClanMemberPlayer(clanId: number, playerId: number): Promise<boolean> {
   return (await rosterKeys(clanId, [`p:${playerId}`])).size > 0;
 }
@@ -161,15 +214,16 @@ export async function isClanMemberPlayer(clanId: number, playerId: number): Prom
 export async function pollVotes(pollId: number): Promise<Vote[]> {
   // clan-scope: global -- the votes of one poll, whose clan the caller has already checked.
   const rows = await db
-    .select({ voterKey: clanPollVotes.voterKey, optionId: clanPollVotes.optionId, source: clanPollVotes.source })
+    .select({ voterKey: clanPollVotes.voterKey, optionId: clanPollVotes.optionId, source: clanPollVotes.source, matchedPlayerId: clanPollVotes.matchedPlayerId })
     .from(clanPollVotes)
-    .where(and(eq(clanPollVotes.pollId, pollId), inArray(clanPollVotes.source, ['site', 'discord'])));
+    .where(and(eq(clanPollVotes.pollId, pollId), inArray(clanPollVotes.source, ['site', 'discord'])))
+    .orderBy(clanPollVotes.id);
   return rows as Vote[];
 }
 
 export async function pollTally(poll: PollRow): Promise<{ counts: Map<string, number>; voters: number }> {
   const votes = await pollVotes(poll.id);
-  const counted = poll.rosterOnly ? await rosterKeys(poll.clanId, votes.map((v) => v.voterKey)) : null;
+  const counted = poll.rosterOnly ? new Set((await countedVoters(poll.clanId, votes)).keys()) : null;
   return { counts: tally(votes, parseOptions(poll.options), counted), voters: voterCount(votes, counted) };
 }
 
@@ -384,9 +438,11 @@ async function syncDiscordVotes(poll: PollRow): Promise<void> {
   const keys = await keysForDiscordIds([...new Set([...byOption.values()].flat())]);
   const rows = [...byOption].flatMap(([optionId, ids]) => ids.map((id) => ({ pollId: poll.id, voterKey: keys.get(id) ?? `d:${id}`, optionId, source: 'discord' })));
   await db.transaction(async (tx) => {
-    await tx.delete(clanPollVotes).where(and(eq(clanPollVotes.pollId, poll.id), eq(clanPollVotes.source, 'discord')));
-    if (rows.length) await tx.insert(clanPollVotes).values(rows).onConflictDoNothing();
+    const gone = await tx.delete(clanPollVotes).where(and(eq(clanPollVotes.pollId, poll.id), eq(clanPollVotes.source, 'discord'))).returning({ key: clanPollVotes.voterKey, matched: clanPollVotes.matchedPlayerId });
+    const matched = new Map(gone.map((g) => [g.key, g.matched]));
+    if (rows.length) await tx.insert(clanPollVotes).values(rows.map((r) => ({ ...r, matchedPlayerId: matched.get(r.voterKey) ?? null }))).onConflictDoNothing();
   });
+  await matchLooseVotes(poll);
 }
 
 /** End a native Discord poll. A button poll loses its buttons when its message is next refreshed. */
@@ -914,7 +970,7 @@ export async function votesOf(poll: PollRow, keys: string[]): Promise<string[]> 
  * voting for now. Holds the poll's row, so two quick presses can't leave two votes and none lands after
  * the close. Null when the poll isn't taking votes.
  */
-async function replaceVote(pollId: number, keys: string[], source: 'site' | 'discord', pick: (mine: string[]) => string[]): Promise<string[] | null> {
+async function replaceVote(pollId: number, keys: string[], source: 'site' | 'discord', pick: (mine: string[]) => string[], matchedPlayerId: number | null = null): Promise<string[] | null> {
   return db.transaction(async (tx) => {
     // clan-scope: global -- one poll by id, whose clan the caller has already checked.
     const [poll] = await tx.select().from(clanPolls).where(eq(clanPolls.id, pollId)).for('update');
@@ -924,7 +980,7 @@ async function replaceVote(pollId: number, keys: string[], source: 'site' | 'dis
     const had = await tx.select({ optionId: clanPollVotes.optionId }).from(clanPollVotes).where(theirs);
     const next = [...new Set(pick([...new Set(had.map((r) => r.optionId))]).filter((id) => valid.has(id)))].slice(0, poll.multi ? valid.size : 1);
     await tx.delete(clanPollVotes).where(theirs);
-    if (next.length) await tx.insert(clanPollVotes).values(next.map((optionId) => ({ pollId, voterKey: keys[0], optionId, source })));
+    if (next.length) await tx.insert(clanPollVotes).values(next.map((optionId) => ({ pollId, voterKey: keys[0], optionId, source, matchedPlayerId })));
     return next;
   });
 }
@@ -942,6 +998,7 @@ async function settleLinkedVotes(poll: PollRow): Promise<void> {
     const settled = await votesOf(poll, [key]);
     await replaceVote(poll.id, keys, 'discord', (mine) => (settled.length ? settled : mine));
   }
+  await matchLooseVotes(poll).catch((err) => log.warn('polls.match-failed', { pollId: poll.id }, err));
 }
 
 /** A member's vote from the site. False when the poll closed meanwhile. */
@@ -990,6 +1047,8 @@ export async function handlePollButton(interaction: Interaction): Promise<Intera
   if (!poll || creds?.guildId !== interaction.guild_id) return say('This poll is gone.');
 
   const keys = await voterKeysOf({ discordId });
+  // Nobody has linked this login: its name in the server may still be a character of the clan.
+  const named = poll.rosterOnly && (await rosterKeys(poll.clanId, keys)).size === 0 ? await characterNamed(poll.clanId, invokerNames(interaction)) : null;
   const options = parseOptions(poll.options);
   let before: string[] | null = null;
   let now: string[] | null;
@@ -1000,15 +1059,17 @@ export async function handlePollButton(interaction: Interaction): Promise<Intera
       if (remove) return remove.optionId === 'all' ? [] : mine.filter((o) => o !== remove.optionId);
       const offered = (menu ? menuOptions(options, menu.menu) : options).map((o) => o.id);
       return castVote(mine, offered, press ? [press.optionId] : (interaction.data?.values ?? []), poll.multi);
-    });
+    }, named?.playerId ?? null);
     if (!now) return say('This poll has closed.');
     queuePollMessage(poll);
     pollMoved(poll.clanId);
   }
   const { content, components } = voteReply({ pollId: poll.id, options, multi: poll.multi, before, now });
-  if (!now.length || !poll.rosterOnly || (await rosterKeys(poll.clanId, keys)).size > 0) return say(content, components);
+  if (!now.length || !poll.rosterOnly) return say(content, components);
+  const counts = await countedVoters(poll.clanId, await pollVotes(poll.id));
+  if (keys.some((k) => counts.has(k))) return say(named ? `${content}\nCounted as **${named.rsn}**, going by your Discord name.` : content, components);
   const link = await clanLink(poll.clanId, '/');
-  return say(`${content}\nOnly clan members count in this poll, and Anvil can’t match this Discord account to one yet. Sign in${link ? ` at ${link}` : ' on Anvil'} with it and link your character, and your vote counts.`, components);
+  return say(`${content}\nOnly clan members count in this poll, and Anvil can’t match this Discord account to one yet. Set your name in this server to your character’s, or sign in${link ? ` at ${link}` : ' on Anvil'} and link it, and your vote counts.`, components);
 }
 
 /** The kind a round is for: kept with it, or worked out for one that started before that. */
@@ -1500,12 +1561,14 @@ export interface PollVoter {
   at: string;
   /** False: on a members-only poll, somebody Anvil can't match to the roster. */
   counts: boolean;
+  /** Matched to the character by their Discord name; nobody has linked it. */
+  byName: boolean;
   options: string[];
 }
 
 /** Names Discord itself has for logins nobody has linked: a few at a time, and none is fine. */
-async function discordNames(clanId: number, ids: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+async function discordNames(clanId: number, ids: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
   const creds = ids.length ? await getBotCredentials(clanId) : null;
   if (!creds) return out;
   await Promise.all(
@@ -1513,8 +1576,8 @@ async function discordNames(clanId: number, ids: string[]): Promise<Map<string, 
       const res = await discordRest(creds.botToken, `/guilds/${creds.guildId}/members/${id}`).catch(() => null);
       if (!res?.ok) return;
       const m = (await res.json().catch(() => null)) as { nick?: string | null; user?: { global_name?: string | null; username?: string } } | null;
-      const name = m?.nick || m?.user?.global_name || m?.user?.username;
-      if (name) out.set(id, name);
+      const names = [m?.nick, m?.user?.global_name, m?.user?.username].filter((x): x is string => !!x);
+      if (names.length) out.set(id, names);
     }),
   );
   return out;
@@ -1524,7 +1587,7 @@ async function discordNames(clanId: number, ids: string[]): Promise<Map<string, 
 export async function pollVoters(poll: PollRow): Promise<{ voters: PollVoter[]; members: number }> {
   const [rows, roster] = await Promise.all([
     db
-      .select({ voterKey: clanPollVotes.voterKey, optionId: clanPollVotes.optionId, source: clanPollVotes.source, at: clanPollVotes.createdAt })
+      .select({ voterKey: clanPollVotes.voterKey, optionId: clanPollVotes.optionId, source: clanPollVotes.source, at: clanPollVotes.createdAt, matchedPlayerId: clanPollVotes.matchedPlayerId })
       .from(clanPollVotes)
       .where(and(eq(clanPollVotes.pollId, poll.id), inArray(clanPollVotes.source, ['site', 'discord'])))
       .orderBy(desc(clanPollVotes.id)),
@@ -1534,7 +1597,10 @@ export async function pollVoters(poll: PollRow): Promise<{ voters: PollVoter[]; 
   for (const r of roster) if (r.playerId != null && !rsn.has(`p:${r.playerId}`)) rsn.set(`p:${r.playerId}`, r.rsn);
   const byKey = new Map<string, typeof rows>();
   for (const r of rows) byKey.set(r.voterKey, [...(byKey.get(r.voterKey) ?? []), r]);
-  const strangers = [...byKey.keys()].filter((k) => !rsn.has(k));
+  // Oldest first, as the tally reads them, so both give a name voted from twice to the same login.
+  const counted = await countedVoters(poll.clanId, [...rows].reverse());
+  const nameOf = (key: string) => rsn.get(`p:${counted.get(key)}`);
+  const strangers = [...byKey.keys()].filter((k) => !rsn.has(k) && !nameOf(k));
   const playerIds = strangers.filter((k) => k.startsWith('p:')).map((k) => Number(k.slice(2)));
   const [people, handles] = await Promise.all([
     // clan-scope: global -- names of people who voted in this clan's own poll.
@@ -1548,10 +1614,11 @@ export async function pollVoters(poll: PollRow): Promise<{ voters: PollVoter[]; 
     const stands = site.length ? site : all;
     return {
       key,
-      name: rsn.get(key) ?? names.get(key) ?? handles.get(key.slice(2)) ?? 'Discord account, not linked',
+      name: rsn.get(key) ?? nameOf(key) ?? names.get(key) ?? handles.get(key.slice(2))?.[0] ?? 'Discord account, not linked',
       via: site.length ? 'site' : 'discord',
       at: stands[0].at,
-      counts: !poll.rosterOnly || rsn.has(key),
+      counts: !poll.rosterOnly || counted.has(key),
+      byName: !rsn.has(key) && counted.has(key),
       options: stands.map((v) => v.optionId),
     };
   });
