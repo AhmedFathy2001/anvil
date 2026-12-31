@@ -91,7 +91,7 @@ export const partsOf = (t: PoolTask) => (t.amountIn === 'parts' ? (t.row.parts?.
 export const rateOf = (t: PoolTask) => (t.kind === 'xp' ? XP_RATE : 1);
 
 /** A clan's own task keeps the points the clan gave it. */
-export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || setPoints(t.task)?.total || levelPoints(t.task.hours * t.n, t.task.level, true, t.task.skill, partsOf(t.task), rateOf(t.task));
+export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || setPoints(t.task)?.total || levelPoints(t.task.hours * t.n, t.task.level, true, t.task.skill, partsOf(t.task), rateOf(t.task), t.task.kind === 'count' || t.task.kind === 'xp');
 
 /** The row the tile importer stores. `points` only on a board that scores them. */
 export function rowOf(t: DealtTile, points: number | null, pay?: number): TileCsvRow {

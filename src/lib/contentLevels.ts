@@ -184,7 +184,14 @@ export const roundPoints = (x: number) => (x < 10 ? Math.round(x) : Math.round(x
  * What an hour of XP pays next to an hour of easy bossing. Anyone can train, so the level says Easy, but
  * there is no drop to hope for on the way: every hour is spent on the tile alone.
  */
-export const XP_RATE = 1.6;
+export const XP_RATE = 1.15;
+
+/**
+ * Kills and XP climb closer to the clock than a drop does: 2,000 Rex is 27 hours somebody sat through, not
+ * luck. The easy levels pay more here too, or a month of them is worth less than one hard raid.
+ */
+const GRIND_CLIMB = 0.75;
+const GRIND: Record<ContentLevel, number> = { 1: 1.3, 2: 1.4, 3: 1.45, 4: 1.6, 5: 2, 6: 2 };
 
 /** What finishing all of a set or a combo adds, as a share of its pieces. */
 export const ALL_BONUS = 0.25;
@@ -193,9 +200,11 @@ export const ALL_BONUS = 0.25;
  * Points for `hours` of work at a level. `opener` is false for a later step of the same ladder (25 kills
  * after 10): the level's floor and `skill` were already paid by the first step. `parts` is how many
  * bosses a combo asks for: each is a grind of its own, so it pays what they would as separate tiles,
- * and the same bonus as a finished set.
+ * and the same bonus as a finished set. `grind`: kills or XP, not a drop or a one-off.
  */
-export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0, parts = 1, rate = 1): number {
+export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0, parts = 1, rate = 1, grind = false): number {
   const info = LEVELS[level - 1];
-  return Math.max(opener ? info.minPoints : 1, roundPoints(parts * workOf(hours / parts) * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * info.multiplier * rate + (opener ? skill : 0)));
+  const each = Math.max(0, hours) / parts;
+  const work = grind ? each ** GRIND_CLIMB * GRIND[level] : workOf(each) * info.multiplier;
+  return Math.max(opener ? info.minPoints : 1, roundPoints(parts * work * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * rate + (opener ? skill : 0)));
 }

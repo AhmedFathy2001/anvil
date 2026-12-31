@@ -136,7 +136,7 @@ export function rungsOf(g: LadderGroup): Rung[] {
     const t = deal(task, n);
     const extra = i ? t.hours - g.steps[i - 1] * task.hours : t.hours;
     // A harder step never pays less than the easier one before it.
-    before = Math.max(before, levelPoints(extra, task.level, i === 0, task.skill, partsOf(task), rateOf(task)));
+    before = Math.max(before, levelPoints(extra, task.level, i === 0, task.skill, partsOf(task), rateOf(task), true));
     return { ...t, extra, points: before };
   });
 }
@@ -219,7 +219,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const dealt = new Set(locked.flatMap((g) => g.extras.map((t) => t.id)));
   const covered = new Set(locked.flatMap((g) => g.extras.flatMap((t) => t.covers ?? [])));
   const clashes = (t: PoolTask) => covered.has(t.id) || (t.covers ?? []).some((id) => dealt.has(id));
-  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (!t.pvp || !!s.pvp) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
+  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && (!t.pvp || !!s.pvp) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
   let carry = 0;
 
