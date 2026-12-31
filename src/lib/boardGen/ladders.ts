@@ -37,6 +37,8 @@ export interface LadderSettings {
   /** Tiles wanted from each level, level 1 first. */
   perLevel: number[];
   kinds: Record<LadderKind, boolean>;
+  /** Deal player kills too. Off unless the host asks: they are easy to fake. */
+  pvp?: boolean;
   /** Groups the host asked to leave out. */
   out: string[];
   /** Families the board already covers. */
@@ -104,6 +106,9 @@ const SET_SHARE = 0.2;
 
 /** On show in a house, not what anyone goes there for. */
 const TROPHY = /^jar of|^(kq|kbd|hydra|alchemical hydra|vorkath's|abyssal) heads?$/i;
+
+/** Drops nobody is glad to see. Never dealt; a search still finds them. */
+const FILLER = /^(parasitic egg|steel ring|immaculate mole skin|big harpoonfish|mud battlestaff|abyssal (blue|green|red) dye)$/i;
 
 /** Each boss's big drops first: the Scythe before the hilt, the Venator shard before the icon. */
 function bestFirst(drops: readonly PoolTask[]): PoolTask[] {
@@ -197,6 +202,9 @@ const SKILL_ROOM = 0.7;
 /** No group may hold more than this share of the points: a shorter list has fewer groups to share them. */
 const shareCap = (tiles: number) => (tiles < 100 ? 0.1 : tiles < 200 ? 0.075 : 0.05);
 
+/** Player kill ladders stay short even when asked for. */
+const PVP_TOP = 0.25;
+
 export function dealLadders(input: { pool: readonly PoolTask[]; settings: LadderSettings; locked?: readonly LadderGroup[]; seed: number }): { groups: LadderGroup[]; short: number } {
   const { pool, settings: s } = input;
   const rand = seeded(input.seed);
@@ -211,7 +219,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const dealt = new Set(locked.flatMap((g) => g.extras.map((t) => t.id)));
   const covered = new Set(locked.flatMap((g) => g.extras.flatMap((t) => t.covers ?? [])));
   const clashes = (t: PoolTask) => covered.has(t.id) || (t.covers ?? []).some((id) => dealt.has(id));
-  const allowed = (t: PoolTask) => t.kind !== 'own' && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
+  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (!t.pvp || !!s.pvp) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
   let carry = 0;
 
@@ -230,7 +238,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     // A big hunt has room for a real long shot at the top levels. A small one doesn't.
     // A team with thousands of hours to spend can go for a Scythe.
     const reach = Math.max(topHours(s.days, s.team) * (level > 3 && total >= 100 ? 9 : 1.8), huntHours(s) * DROP_REACH);
-    const ordered = bestFirst(shuffled(at.filter((t) => t.kind === 'drop' && longest(t) <= reach), rand));
+    const ordered = bestFirst(shuffled(at.filter((t) => t.kind === 'drop' && !FILLER.test(t.label) && longest(t) <= reach), rand));
     const dropCount = Math.min(ordered.length, Math.round(need * 0.3));
     // One in five is a set that pays piece by piece, where the team has the time for one.
     const sets = new Set(ordered.filter((t) => t.pieces).slice(0, Math.ceil(dropCount * SET_SHARE)));
@@ -239,7 +247,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     let room = need - dropCount;
     for (const t of goals) {
       if (room <= 0) break;
-      const steps = t.kind === 'feat' ? [] : ladder(t, s.steps, ladderTop(s, t.level), rand, partyFor(t, s)).slice(0, room);
+      const steps = t.kind === 'feat' ? [] : ladder(t, s.steps, ladderTop(s, t.level) * (t.pvp ? PVP_TOP : 1), rand, partyFor(t, s)).slice(0, room);
       if (t.kind !== 'feat' && !steps.length) continue;
       const g: LadderGroup = { group: t.group, name: t.groupName, task: t.kind === 'feat' ? null : t, steps, extras: t.kind === 'feat' ? [t] : [], lock: false };
       groups.push(g);

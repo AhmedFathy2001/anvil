@@ -140,6 +140,8 @@ const SKILL: Record<string, number> = {
   'idea:colo-fast': 15,
   'idea:inferno-fast': 30,
   'idea:doom-12': 25,
+  // Two players doing five players' jobs, where one mistake ends the run: up with the awakened bosses.
+  'idea:tob-duo': 45,
   'feat:duke sucellus (awakened)': 30,
   'feat:vardorvis (awakened)': 40,
   'feat:whisperer (awakened)': 45,

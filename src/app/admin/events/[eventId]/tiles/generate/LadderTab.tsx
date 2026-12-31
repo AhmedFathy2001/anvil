@@ -119,7 +119,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
         {hasSteps && <p className="mb-2 text-xs text-text-muted">{party > 1 ? 'Everybody in the raid counts, so a full party gets there in fewer raids. ' : ''}Hours are everyone&rsquo;s added up. Each step pays for its new part only.</p>}
         <ul className="text-sm">
           {rungsOf(g).map((r, i) => (
-            <PanelRow key={r.n} title={titleOf(r)} sub={`${i ? `${hoursText(r.hours)} in all, ${hoursText(r.extra)} of it new` : `About ${hoursText(r.hours)}`}${party > 1 ? `. ${raidsText(r.n, party)}` : ''}`} points={r.points} onRemove={() => edit(g.group, { steps: g.steps.filter((n) => n !== r.n), lock: true })} />
+            <PanelRow key={r.n} title={titleOf(r)} sub={`${i ? `${hoursText(r.hours)} in all, ${hoursText(r.extra)} of it new` : `About ${hoursText(r.hours)}`}${party > 1 ? `. ${raidsText(r.n, party, g.group === 'nex' ? 'kill' : 'raid')}` : ''}`} points={r.points} onRemove={() => edit(g.group, { steps: g.steps.filter((n) => n !== r.n), lock: true })} />
           ))}
           {g.extras.map((t) => (
             <PanelRow
@@ -195,6 +195,9 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
                 </button>
               );
             })}
+            <button type="button" aria-pressed={!!settings.pvp} title="Easy to fake and hard to prove, so off unless you want them" onClick={() => change({ pvp: !settings.pvp })} className={cn('min-h-12 rounded-lg border px-3.5 text-sm transition-colors', settings.pvp ? 'border-gold/50 bg-gold/10 text-foreground' : 'border-card-border text-text-muted line-through')}>
+              Player kills
+            </button>
           </div>
         </Field>
       </div>
@@ -297,9 +300,9 @@ function PanelRow({ title, sub, points, onRemove }: { title: string; sub: string
   );
 }
 
-const raidsText = (n: number, party: number) => {
+const raidsText = (n: number, party: number, noun: string) => {
   const raids = Math.ceil(n / party);
-  return raids === 1 ? `One raid with ${Math.min(n, party)} in it` : `${raids.toLocaleString('en')} raids with ${party} in each`;
+  return raids === 1 ? `One ${noun} with ${Math.min(n, party)} in it` : `${raids.toLocaleString('en')} ${noun}s with ${party} in each`;
 };
 
 const BANDS: [string, number, number][] = [['Under 1 h', 0, 1], ['1 to 3 h', 1, 3], ['3 to 8 h', 3, 8], ['Over 8 h', 8, Infinity]];
