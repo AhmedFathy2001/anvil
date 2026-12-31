@@ -136,6 +136,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
           />
         )}
       </div>
+      {settings.mix.slayer > 0 && <Checkbox checked={!settings.noCombatXp} onChange={(on) => change({ noCombatXp: !on })} label="Combat skills" description="XP in Attack, Strength, Defence, Hitpoints, Ranged and Magic. Slayer and Prayer stay either way." />}
       <Checkbox checked={!!settings.pvp} onChange={(pvp) => change({ pvp })} label="Player kills" description="Easy to fake and hard to prove, so they are only dealt if you want them." />
       <MixFold mix={settings.mix} onChange={(mix) => change({ mix })} />
       <MustHave slots={slots} pool={pool} settings={settings} onAdd={mustHave} onReplace={replace} onRemove={(at) => change({}, slots.map((s, i) => (i === at ? { kind: 'empty' } : s)))} />

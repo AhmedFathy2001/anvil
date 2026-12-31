@@ -39,6 +39,8 @@ export interface LadderSettings {
   kinds: Record<LadderKind, boolean>;
   /** Deal player kills too. Off unless the host asks: they are easy to fake. */
   pvp?: boolean;
+  /** Leave out XP in the skills any fighting trains. Slayer stays. */
+  noCombatXp?: boolean;
   /** Groups the host asked to leave out. */
   out: string[];
   /** Families the board already covers. */
@@ -103,6 +105,9 @@ const DROPS_PER_GROUP = [1, 2, 5];
 /** The share of the team's time one drop may be expected to take. */
 const DROP_REACH = 0.1;
 const SET_SHARE = 0.2;
+
+/** Of the drops, how many are pets. They are luck, so a few, but a list without any isn't a bingo. */
+const PET_SHARE = 0.1;
 
 /** On show in a house, not what anyone goes there for. */
 const TROPHY = /^jar of|^(kq|kbd|hydra|alchemical hydra|vorkath's|abyssal) heads?$/i;
@@ -214,7 +219,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const dealt = new Set(locked.flatMap((g) => g.extras.map((t) => t.id)));
   const covered = new Set(locked.flatMap((g) => g.extras.flatMap((t) => t.covers ?? [])));
   const clashes = (t: PoolTask) => covered.has(t.id) || (t.covers ?? []).some((id) => dealt.has(id));
-  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && (!t.pvp || !!s.pvp) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
+  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && (!t.pvp || !!s.pvp) && !(t.combatXp && s.noCombatXp) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
   let carry = 0;
 
@@ -237,6 +242,10 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     const dropCount = Math.min(ordered.length, Math.round(need * 0.3));
     // One in five is a set that pays piece by piece, where the team has the time for one.
     const sets = new Set(ordered.filter((t) => t.pieces).slice(0, Math.ceil(dropCount * SET_SHARE)));
+    // "Any boss pet" before one boss's own: everybody has a shot at it, whatever they are killing.
+    const likely = ordered.filter((t) => t.style === 'pet' && !isLongShot(t, s.days));
+    const anyOf = (t: PoolTask) => (t.row.items?.length ?? 0) > 1;
+    const petCount = Math.min(likely.length, Math.round(dropCount * PET_SHARE));
     const drops = [...sets, ...ordered.filter((t) => !sets.has(t))];
 
     let room = need - dropCount;
@@ -251,9 +260,9 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     }
 
     let left = dropCount + Math.max(0, room);
-    for (const cap of DROPS_PER_GROUP) {
-      for (const d of drops) {
-        if (left <= 0) break;
+    const give = (list: readonly PoolTask[], cap: number, keep = 0) => {
+      for (const d of list) {
+        if (left <= keep) break;
         if (clashes(d)) continue;
         let g = byGroup.get(d.group);
         if (g && (g.lock || g.extras.length >= cap || g.extras.some((e) => e.id === d.id))) continue;
@@ -267,7 +276,13 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
         for (const id of d.covers ?? []) covered.add(id);
         left--;
       }
-    }
+    };
+    give(drops, DROPS_PER_GROUP[0], petCount);
+    // A boss's own pet comes on top of its big drop, never instead of it.
+    const beside = (t: PoolTask) => !anyOf(t) && !!byGroup.get(t.group)?.extras.length;
+    const pets = [...likely.filter(anyOf), ...likely.filter(beside), ...likely.filter((t) => !anyOf(t) && !beside(t))];
+    give(pets, DROPS_PER_GROUP[1], Math.max(0, left - petCount));
+    for (const cap of DROPS_PER_GROUP) give(drops, cap);
     // Still short: longer ladders before giving the tiles to an easier level.
     for (let grew = true; left > 0 && grew; ) {
       grew = false;

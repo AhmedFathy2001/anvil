@@ -71,6 +71,8 @@ export interface PoolTask {
   party?: number;
   /** Fighting other players: only dealt when the host asks for lots of the Wilderness. */
   pvp?: boolean;
+  /** XP in a skill any fighting trains, whatever is being fought. */
+  combatXp?: boolean;
   icon: string | null;
   /** Region name as shown ("Kandarin", "Anywhere"). */
   region: string;
