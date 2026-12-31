@@ -613,6 +613,19 @@ test('an event uses what its server already has, and never deletes or renames it
   await E.syncEventServerMembers(ev.id);
   assert.ok(held.has('u-new:old-lfl'));
 
+  // A hiccup marks them as pending, then they are benched: the role still comes off, however many tries it takes.
+  await db.update(s.eventDiscordMembers).set({ status: 'pending' }).where(eq(s.eventDiscordMembers.discordId, 'u-new'));
+  const seatOf = eq(s.eventParticipants.name, 'New hand');
+  await db.update(s.eventParticipants).set({ teamId: null }).where(seatOf);
+  refuses = /^DELETE .*members\/u-new\/roles/;
+  await E.syncEventServerMembers(ev.id);
+  refuses = null;
+  await E.syncEventServerMembers(ev.id);
+  assert.ok(!held.has('u-new:old-lfl'), 'taken back');
+  await db.update(s.eventParticipants).set({ teamId: lfl.id }).where(seatOf);
+  await E.syncEventServerMembers(ev.id);
+  assert.ok(held.has('u-new:old-lfl'));
+
   // Discord refusing to take something back is not forgotten: the record stays, and the next try does it.
   for (const no of [/^DELETE .*members\/u-new\/roles/, /^GET \/channels\/old-text$/]) {
     refuses = no;

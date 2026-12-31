@@ -1336,14 +1336,17 @@ export async function syncEventServerMembers(eventId: number): Promise<MemberSyn
     // Moved team: swap the role if they're already in.
     if (row.teamId !== player.teamId) {
       const oldRole = row.teamId != null ? roleByTeam.get(row.teamId) : undefined;
-      if (row.status === 'joined' && oldRole && oldRole !== roleId && !(await removeRole(ctx, row.discordId, oldRole)) && ctx.kept?.has(oldRole)) {
+      // A role we gave is theirs until taken back, whatever the last check made of them.
+      const off = row.grantedRoleId ?? (row.status === 'joined' ? oldRole : undefined);
+      if (off && off !== roleId && !(await removeRole(ctx, row.discordId, off)) && (row.grantedRoleId || ctx.kept?.has(off))) {
         // A borrowed role never goes by itself: stay on the old team's record until it is off.
         await db.update(eventDiscordMembers).set({ lastError: 'Discord did not take the old team role off.' }).where(eq(eventDiscordMembers.id, row.id));
         result.pending++;
         continue;
       }
-      await db.update(eventDiscordMembers).set({ teamId: player.teamId }).where(eq(eventDiscordMembers.id, row.id));
-      row = { ...row, teamId: player.teamId };
+      const grantedRoleId = row.grantedRoleId === roleId ? roleId : null;
+      await db.update(eventDiscordMembers).set({ teamId: player.teamId, grantedRoleId }).where(eq(eventDiscordMembers.id, row.id));
+      row = { ...row, teamId: player.teamId, grantedRoleId };
     }
 
     const settled = await settleMember(ctx, row, roleId, player.name);
@@ -1387,7 +1390,8 @@ export async function syncEventServerMembers(eventId: number): Promise<MemberSyn
   ).filter((r) => !active.has(r.discordId) && r.status !== 'removed');
   for (const row of stale) {
     const oldRole = row.teamId != null ? roleByTeam.get(row.teamId) : undefined;
-    if (row.status === 'joined' && oldRole && !(await removeRole(ctx, row.discordId, oldRole)) && ctx.kept?.has(oldRole)) continue; // Next pass.
+    const off = row.grantedRoleId ?? (row.status === 'joined' ? oldRole : undefined);
+    if (off && !(await removeRole(ctx, row.discordId, off)) && (row.grantedRoleId || ctx.kept?.has(off))) continue; // Next pass.
     await db
       .update(eventDiscordMembers)
       .set({ status: 'removed', grantedRoleId: null, lastCheckedAt: new Date().toISOString(), lastError: null })
