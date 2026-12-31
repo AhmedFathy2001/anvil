@@ -35,8 +35,11 @@ export async function runDiscordCleanups(nowMs: number = Date.now()): Promise<vo
       }
 
       if (teardownAt != null && nowMs >= teardownAt) {
-        const r = (await usesEventServer(event.id)) ? await teardownEventServer(event.id) : await teardownTeamDiscord(event.id);
+        const shared = await usesEventServer(event.id);
+        const r = shared ? await teardownEventServer(event.id) : await teardownTeamDiscord(event.id);
         log.info('event-discord-cleanup.teardown', { eventId: event.id, ok: r.ok });
+        // Discord may refuse for a moment: keep trying for an hour. After that the event's Discord page has the button.
+        if (shared && !r.ok && nowMs < teardownAt + 60 * 60_000) continue;
         // Team channels in the clans' own servers, where each clan let Anvil manage them.
         await teardownAutoClanChannels(event.id);
         await db.update(events).set({ discordCleanup: 'all' }).where(eq(events.id, event.id));

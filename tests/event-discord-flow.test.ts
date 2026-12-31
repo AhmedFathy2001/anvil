@@ -38,6 +38,8 @@ let serverChannels: Body[] = [];
 let serverRoles: Body[] = [];
 /** `member:role` pairs held in the event server. */
 const held = new Set<string>();
+/** Calls Discord refuses, as `METHOD path`. */
+let refuses: RegExp | null = null;
 const realFetch = globalThis.fetch;
 
 function json(status: number, body: unknown): Response {
@@ -49,6 +51,7 @@ function json(status: number, body: unknown): Response {
 
 function fakeDiscord(method: string, path: string, body: Body): Response {
   let m: RegExpMatchArray | null;
+  if (refuses?.test(`${method} ${path}`)) return json(403, { code: 50013, message: 'Missing Permissions' });
   if (method === 'GET' && path === '/users/@me') return json(200, { id: 'bot-1' });
   if (method === 'GET' && (m = path.match(/^\/guilds\/(\d+)$/))) {
     return json(200, { id: m[1], name: m[1] === EVENT_GUILD ? 'AFK Spot x LFL' : 'LFL', icon: null, owner_id: 'u-host-admin' });
@@ -599,6 +602,30 @@ test('an event uses what its server already has, and never deletes or renames it
   await E.syncEventServerMembers(ev.id);
   assert.ok(held.has('u-old:old-lfl') && held.has('u-new:old-lfl'));
 
+  // Not knowing whether somebody had the role before, Anvil doesn't hand it out.
+  held.delete('u-new:old-lfl');
+  await db.update(s.eventDiscordMembers).set({ grantedRoleId: null }).where(eq(s.eventDiscordMembers.discordId, 'u-new'));
+  refuses = /^GET .*members\/u-new$/;
+  calls.length = 0;
+  await E.syncEventServerMembers(ev.id);
+  assert.ok(!held.has('u-new:old-lfl') && !calls.some((c) => c.path.includes('dm-u-new')));
+  refuses = null;
+  await E.syncEventServerMembers(ev.id);
+  assert.ok(held.has('u-new:old-lfl'));
+
+  // Discord refusing to take something back is not forgotten: the record stays, and the next try does it.
+  for (const no of [/^DELETE .*members\/u-new\/roles/, /^GET \/channels\/old-text$/]) {
+    refuses = no;
+    const stuck = await E.teardownEventServer(ev.id);
+    assert.equal(stuck.ok, false);
+    assert.ok((await db.query.events.findFirst({ where: eq(s.events.id, ev.id) }))!.eventGuildTextChannelId, 'still set up, so it can be tried again');
+    refuses = null;
+    // Still a working setup: carry on with it, then try again.
+    assert.ok((await E.provisionEventServer(ev.id)).ok);
+    await E.syncEventServerMembers(ev.id);
+    assert.ok(held.has('u-new:old-lfl'));
+  }
+
   // Taking the setup down lets go of all of it.
   calls.length = 0;
   const down = await E.teardownEventServer(ev.id);
@@ -635,4 +662,32 @@ test('an older event’s tidy-up leaves what a newer event took over', async () 
   const gone = calls.filter((c) => c.method === 'DELETE').map((c) => c.path.split('/').pop());
   assert.ok(!gone.includes(old.eventGuildTextChannelId!) && !gone.includes(role.roleId!), 'still in use by the second');
   assert.ok(gone.includes(old.eventGuildVoiceChannelId!), 'its own voice channel goes');
+});
+
+test('two events borrowing the same things: the last one to finish gives them back', async () => {
+  serverChannels = [{ id: 'both-text', name: 'chat', type: 0, permission_overwrites: [{ id: EVENT_GUILD, type: 0, deny: String(1 << 10) }] }];
+  serverRoles = [{ id: 'both', name: 'LFL', permissions: '0', position: 1 }, { id: 'only-a', name: 'AFK', permissions: '0', position: 2 }];
+  held.clear();
+  inGuild.get(EVENT_GUILD)!.add('u-both');
+  const p = await person('Both', 'u-both');
+  const [seat] = await db.insert(s.clanMemberships).values({ clanId: cohostClan, accountId: p.accountId, kind: 'member' }).returning();
+  const setup = async (name: string, extra: boolean) => {
+    const [ev] = await db.insert(s.events).values({ clanId: hostClan, name, boardSize: 5, teamFormation: 'per_clan', discordLayout: 'joint', eventGuildId: EVENT_GUILD, eventGuildClanId: hostClan }).returning();
+    const [t] = await db.insert(s.teams).values({ eventId: ev.id, name: 'LFL', color: '#0000ff', clanId: cohostClan }).returning();
+    const [t2] = await db.insert(s.teams).values({ eventId: ev.id, name: 'AFK', color: '#ff0000', clanId: hostClan }).returning();
+    await db.insert(s.eventCohosts).values({ eventId: ev.id, clanId: cohostClan, status: 'accepted', teamId: t.id });
+    await db.insert(s.eventParticipants).values({ eventId: ev.id, teamId: t.id, clanMemberId: seat.id, accountId: p.accountId, name: 'Both' });
+    const r = await E.pickFromServer(ev.id, hostClan, hostAdminUser, { text: 'both-text', roles: { [t.id]: 'both', ...(extra ? { [t2.id]: 'only-a' } : {}) } });
+    assert.ok(!('error' in r) && r.provision.ok, JSON.stringify(r));
+    return ev.id;
+  };
+  const a = await setup('A', true);
+  const b = await setup('B', false);
+  const allowed = () => serverChannels[0].permission_overwrites.filter((o: Body) => o.allow && o.id !== 'bot-1').map((o: Body) => o.id);
+  assert.ok((await E.teardownEventServer(a)).ok);
+  assert.ok(held.has('u-both:both'), 'still playing in B');
+  assert.ok(allowed().includes('both') && !allowed().includes('only-a'), 'only what B needs stays open');
+  assert.ok((await E.teardownEventServer(b)).ok);
+  assert.ok(!held.has('u-both:both'));
+  assert.ok(!allowed().includes('both'));
 });
