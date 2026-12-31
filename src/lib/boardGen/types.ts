@@ -138,6 +138,8 @@ export interface GeneratorData {
   tiers: { key: string; min: number }[];
   /** Most tiles that can still be added: the blanks, plus room to grow where the board can. */
   room: number;
+  /** Tiles a new list can take the place of, on a Point Hunt that hasn't started; and the room there is then. */
+  replace: { tiles: number; room: number } | null;
   /** Length in days; null when the event has no dates yet. */
   days: number | null;
   /** Players per team once the line-up is settled; null while people can still join. */

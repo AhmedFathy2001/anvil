@@ -221,13 +221,15 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const clashes = (t: PoolTask) => covered.has(t.id) || (t.covers ?? []).some((id) => dealt.has(id));
   const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && (!t.pvp || !!s.pvp) && !(t.combatXp && s.noCombatXp) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
-  const nested = new Set(locked.flatMap((g) => (g.task?.oneOf ? [g.task.oneOf] : [])));
+  // Of tiles that fill each other, one for this list, drawn here so it isn't always the hardest.
+  const theOne = new Map<string, string | null>(locked.flatMap((g) => (g.task?.oneOf ? [[g.task.oneOf, null] as const] : [])));
+  for (const t of shuffled(pool.filter((x) => x.oneOf && allowed(x) && s.perLevel[x.level - 1] > 0), rand)) if (!theOne.has(t.oneOf!)) theOne.set(t.oneOf!, t.id);
   let carry = 0;
 
   for (let level = 6; level >= 1; level--) {
     const held = locked.reduce((a, g) => a + (g.task?.level === level ? g.steps.length : 0) + g.extras.filter((e) => e.level === level).length, 0);
     const need = Math.max(0, s.perLevel[level - 1] + carry - held);
-    const at = pool.filter((t) => t.level === level && allowed(t));
+    const at = pool.filter((t) => t.level === level && allowed(t) && (!t.oneOf || theOne.get(t.oneOf) === t.id));
     const mixed = shuffled(at.filter((t) => t.kind !== 'drop' && !byGroup.has(t.group)), rand);
     // A long list has every raid on it, not only the ones the shuffle brought up.
     const main = (t: PoolTask) => total >= EVERY_RAID && t.mix === 'raids' && t.id.startsWith('kc:');
@@ -252,11 +254,9 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     let room = need - dropCount;
     for (const t of goals) {
       if (room <= 0) break;
-      if (t.oneOf && nested.has(t.oneOf)) continue;
       const steps = t.kind === 'feat' ? [] : ladder(t, s.steps, ladderTop(s, t.level) * (t.pvp ? PVP_TOP : 1), rand, partyFor(t, s)).slice(0, room);
       if (t.kind !== 'feat' && !steps.length) continue;
       const g: LadderGroup = { group: t.group, name: t.groupName, task: t.kind === 'feat' ? null : t, steps, extras: t.kind === 'feat' ? [t] : [], lock: false };
-      if (t.oneOf) nested.add(t.oneOf);
       groups.push(g);
       byGroup.set(g.group, g);
       room -= groupSize(g);

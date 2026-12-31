@@ -610,6 +610,15 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         : 'Every square has a tile. Make the board bigger above, or click a square to replace its tile.';
   async function handleGenerated(summary: GeneratedSummary) {
     const n = summary.created + summary.applied;
+    if (summary.replaced != null) {
+      setImportMsg({ type: 'success', text: `Your list is now the ${n} new ${n === 1 ? model.noun : model.nounPlural}.${summary.kept ? ` ${summary.kept} with a prize on ${summary.kept === 1 ? 'it' : 'them'} stayed.` : ''}` });
+      setEditingTileId(null);
+      setSelectedIds(new Set());
+      // The old list is gone, so there is nothing to go back to.
+      setLastQuickAdd(null);
+      await syncTilesFromServer();
+      return;
+    }
     setImportMsg({ type: 'success', text: `Added ${n} ${model.noun}${n === 1 ? '' : 's'}: ${summary.label}${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.` });
     await syncAndOfferUndo(summary);
   }

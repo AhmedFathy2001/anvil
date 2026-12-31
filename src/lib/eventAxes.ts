@@ -218,3 +218,8 @@ export function extraScoring(event: AxesInput): { firstBonus: boolean; decay: bo
 export function taskNoun(axes: EventAxes): 'tile' | 'task' {
   return axes.competitors === 'individuals' ? 'task' : 'tile';
 }
+
+/** A Point Hunt: a plain list of tiles scored in points, with no shape or mode of its own to keep. */
+export function isPointHunt(axes: EventAxes): boolean {
+  return axes.shape !== 'grid' && axes.shape !== 'track' && axes.scoring === 'points' && axes.gameMode === null && !axes.live;
+}

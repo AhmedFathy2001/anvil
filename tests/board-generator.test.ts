@@ -676,6 +676,8 @@ test('a harder tile that fills an easier one too is never dealt beside it: a 500
     one(dealBoard({ slots: blanks(25), pool, settings: settings(applyTheme(THEMES.find((t) => t.key === 'raids')!, settings())), shape: 'grid', grid: five, seed }).flatMap((x) => (x.kind === 'dealt' ? [x.tile.task] : [])), `board ${seed}`);
   }
   assert.ok(some > 0);
+  const picks = new Set(seeds.flatMap((seed) => dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed }).groups.flatMap((g) => (g.task?.oneOf === 'any raid' ? [g.task.id] : []))));
+  assert.ok(picks.size >= 3, `not always the same one: ${[...picks]}`);
 });
 
 test('Nex is a mass: a team gets a full party of kills from one', () => {

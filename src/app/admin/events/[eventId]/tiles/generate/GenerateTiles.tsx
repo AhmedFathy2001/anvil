@@ -6,6 +6,7 @@
 // every other add tool uses.
 
 import { useCallback, useEffect, useState } from 'react';
+import { useDialog } from '@/components/Confirm';
 import DialogFrame from '@/components/DialogFrame';
 import { toClanTiers } from '@/lib/boardGen/deal';
 import type { GeneratorData } from '@/lib/boardGen/types';
@@ -21,6 +22,10 @@ export interface GeneratedSummary {
   applied: number;
   ignored: number;
   label: string;
+  /** Set when the tiles took the place of the list that was there. */
+  replaced?: number;
+  /** Of that list, the ones with prize money on them, which stay. */
+  kept?: number;
 }
 
 type Tab = 'all' | 'one';
@@ -31,6 +36,7 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
   const [tries, setTries] = useState(0);
   const [tab, setTab] = useState<Tab>('all');
   const [dirty, setDirty] = useState(false);
+  const { confirm } = useDialog();
   const [busy, setBusy] = useState(false);
   const [seed] = useState(() => 1 + Math.floor(Math.random() * 2_000_000_000));
 
@@ -53,21 +59,21 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
   }, [eventId, tries]);
 
   const tiers = data?.tiers;
-  const send = useCallback(async (rows: TileCsvRow[], label: string): Promise<boolean> => {
+  const send = useCallback(async (rows: TileCsvRow[], label: string, replace = false): Promise<boolean> => {
     setBusy(true);
     setError('');
     try {
       const res = await clanFetch(`/api/events/${eventId}/tiles/import`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: toClanTiers(rows, tiers ?? []), append: true }),
+        body: JSON.stringify({ rows: toClanTiers(rows, tiers ?? []), ...(replace ? { replace: true } : { append: true }) }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(body.error || 'Could not add the tiles. Nothing was saved.');
         return false;
       }
-      await onCreated({ created: body.created ?? 0, applied: body.applied ?? 0, ignored: body.ignored ?? 0, label });
+      await onCreated({ created: body.created ?? 0, applied: body.applied ?? 0, ignored: body.ignored ?? 0, label, ...(replace ? { replaced: body.replaced ?? 0, kept: body.kept ?? 0 } : {}) });
       return true;
     } catch {
       setError('Could not add the tiles. Check your connection, then look at the board before trying again.');
@@ -77,9 +83,16 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
     }
   }, [eventId, onCreated, tiers]);
 
-  const addAll = async (rows: TileCsvRow[], label: string) => {
+  const addAll = async (rows: TileCsvRow[], label: string, replace = false) => {
+    const old = data?.replace?.tiles ?? 0;
+    if (replace && !(await confirm({
+      title: `Replace your ${old} ${old === 1 ? noun : `${noun}s`} with ${rows.length} new ones?`,
+      body: 'The old ones go for good, with any changes made to them. Missions stay, and so does anything with a prize on it. To keep a copy, close this and download the list first.',
+      confirmLabel: `Replace ${old === 1 ? 'it' : 'them'}`,
+      tone: 'danger',
+    }))) return;
     // On the page itself it goes when the board has tiles; closing it there would remember it as hidden.
-    if ((await send(rows, label)) && !inline) onClose();
+    if ((await send(rows, label, replace)) && !inline) onClose();
   };
   const addOne = async (rows: TileCsvRow[], label: string) => {
     const ok = await send(rows, label);
@@ -89,7 +102,8 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
   };
 
   const whole = data?.shape === 'grid' ? 'Whole board' : 'Whole list';
-  const tabs = data && data.room > 0 && (
+  const open = !!data && (data.room > 0 || data.replace != null);
+  const tabs = data && open && (
     <Seg<Tab> label="What to generate" value={tab} options={[['all', whole], ['one', `One ${noun}`]]} onChange={(t) => { setTab(t); setDirty(false); }} />
   );
   const body = (
@@ -101,8 +115,8 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
         </p>
       )}
       {!data && !error && <p className="py-16 text-center text-sm text-text-muted">Pricing a few hundred tasks...</p>}
-      {data && data.room === 0 && tab === 'all' && <p className="py-10 text-sm">Every square has a tile. Make the board bigger, or open a {noun} to replace it.</p>}
-      {data && data.room > 0 && tab === 'all' && (data.shape === 'ladders'
+      {data && !open && tab === 'all' && <p className="py-10 text-sm">Every square has a tile. Make the board bigger, or open a {noun} to replace it.</p>}
+      {data && open && tab === 'all' && (data.shape === 'ladders'
         ? <LadderTab data={data} seed={seed} busy={busy} onAdd={addAll} onDirty={setDirty} />
         : <BoardTab data={data} noun={noun} seed={seed} busy={busy} onAdd={addAll} onDirty={setDirty} />)}
       {data && tab === 'one' && <OneTileTab data={data} noun={noun} seed={seed} busy={busy} onAdd={addOne} />}

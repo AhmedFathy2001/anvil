@@ -1,7 +1,7 @@
 import { isTierKey } from '@/lib/tileFilter';
 import { RAID_TILE_TYPE, conditionsKindError, validateConditions } from '@/lib/tileConditionsCheck';
 import { isTileRegion } from '@/lib/regionUnlocks';
-import { NO_CONTESTS_ERROR, eventAxes, supportsContests } from '@/lib/eventAxes';
+import { NO_CONTESTS_ERROR, eventAxes, isPointHunt, supportsContests } from '@/lib/eventAxes';
 import { STAFF_HIDE_ERROR, staffHideBlocksEventId } from '@/lib/raceHideAheadDb';
 import { NextResponse } from 'next/server';
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
@@ -12,10 +12,13 @@ import { eventForRequest } from '@/lib/eventScope';
 import { planTileImport } from '@/lib/tileImportPlan';
 import { db } from '@/db';
 import { tiles, events } from '@/db/schema';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { MAX_EASE_OPTIONS } from '@/lib/raceEase';
 import { verifyEventTreasurer, verifyTileEditorForEvent } from '@/lib/auth';
-import { logTileAudit } from '@/lib/tile-audit';
+import { KEPT_OFF_ERROR, tileWorkKeptOff } from '@/lib/boardOwner';
+import { parsePlacePrize, tileDeleteNeedsTreasurer } from '@/lib/challengePrizes';
+import { tileCofferMoney } from '@/lib/coffer';
+import { logTileAudit, snapshotTile } from '@/lib/tile-audit';
 import { getItemMapping, itemsByName, type MappingItem } from '@/lib/osrsItems';
 import { parseTileWorkbook } from '@/lib/tileSpreadsheet';
 import { assertEventEditable } from '@/lib/eventLock';
@@ -630,6 +633,7 @@ export async function POST(
   // so both paths behave identically.
   let rows: unknown;
   let appendMode = false;
+  let replaceMode = false;
   const contentType = request.headers.get('content-type') ?? '';
   if (contentType.includes('multipart/form-data')) {
     let form: FormData;
@@ -649,7 +653,7 @@ export async function POST(
     rows = parsed.rows;
     appendMode = form.get('append') === 'true';
   } else {
-    let body: { rows?: unknown; append?: unknown };
+    let body: { rows?: unknown; append?: unknown; replace?: unknown };
     try {
       body = await request.json();
     } catch {
@@ -659,7 +663,9 @@ export async function POST(
     // Append mode: every row becomes a NEW tile after the last existing one, instead of the default
     // position-mapped update. Used by the "generate from collection log" bulk-authoring flow, which
     // wants to add a page's items without disturbing tiles already on the board.
-    appendMode = body.append === true;
+    // Replace mode, for a Point Hunt's generator: the rows take the place of the list that is there.
+    replaceMode = body.replace === true;
+    appendMode = body.append === true || replaceMode;
   }
 
   if (!Array.isArray(rows) || rows.length === 0) {
@@ -680,9 +686,26 @@ export async function POST(
   }
 
   // Board tiles only: a combo's parts (lib/combo) aren't positions a row could map onto.
-  const eventTiles = (await db.select().from(tiles).where(and(eq(tiles.eventId, eId), isNull(tiles.parentTileId)))).sort(
+  let eventTiles = (await db.select().from(tiles).where(and(eq(tiles.eventId, eId), isNull(tiles.parentTileId)))).sort(
     (a, b) => a.position - b.position,
   );
+  // Everything but missions and tiles with prize money on them goes: coffer money moves only through the
+  // tile's own delete. Nothing is touched until every row has passed, and then in the same save.
+  let replaced: typeof eventTiles = [];
+  if (replaceMode) {
+    if (!(await verifyTileEditorForEvent(eId, 'delete'))) return NextResponse.json({ error: 'You can add tiles here, but not remove the ones already on the list.' }, { status: 403 });
+    if (await tileWorkKeptOff(eId)) return NextResponse.json({ error: KEPT_OFF_ERROR }, { status: 403 });
+    if (eventStarted || event.practice || !isPointHunt(eventAxes(event))) {
+      return NextResponse.json({ error: 'Only a Point Hunt that has not started can have its whole list replaced.' }, { status: 400 });
+    }
+    // clan-scope: ok, the event was proved above; these are only this event's tiles.
+    const parts = await db.select({ id: tiles.id, parentTileId: tiles.parentTileId, places: tiles.places }).from(tiles).where(and(eq(tiles.eventId, eId), isNotNull(tiles.parentTileId)));
+    const withMoney = new Set<number>();
+    for (const t of [...eventTiles, ...parts]) if (parsePlacePrize(t.places) || tileDeleteNeedsTreasurer(await tileCofferMoney(t.id))) withMoney.add(t.parentTileId ?? t.id);
+    replaced = eventTiles.filter((t) => !t.mission && !withMoney.has(t.id));
+    const going = new Set(replaced.map((t) => t.id));
+    eventTiles = eventTiles.filter((t) => !going.has(t.id)).map((t, position) => ({ ...t, position }));
+  }
   const existingCount = eventTiles.length;
   // Extra/appended rows become new tiles only on dynamic (Leagues/race) boards, pre-start, up to the cap.
   const canGrow = !isClassicGrid && !eventStarted;
@@ -958,6 +981,11 @@ export async function POST(
   let applied = 0;
   let unchanged = 0;
   await db.transaction(async (tx) => {
+    if (replaced.length > 0) {
+      await tx.delete(tiles).where(inArray(tiles.id, replaced.map((t) => t.id)));
+      // The ones that stay close up, their parts with them.
+      for (const t of eventTiles) await tx.update(tiles).set({ position: t.position }).where(or(eq(tiles.id, t.id), eq(tiles.parentTileId, t.id)));
+    }
     for (let i = 0; i < updates; i++) {
       const updateSet = tileFieldsFromRow(rows[i] as ImportRow, !eventStarted, derivedList[i]);
       if (!comboParts.has(i) && !easeRows.has(i) && isNoopUpdate(updateSet, targets[i] as unknown as Record<string, unknown>)) {
@@ -988,6 +1016,7 @@ export async function POST(
 
   // History: a single summary entry per import (per-tile diffs would flood the timeline on a
   // big sheet). Records who imported and how many tiles were changed / created.
+  for (const t of replaced) logTileAudit({ eventId: eId, action: 'deleted', tileId: t.id, tileLabel: t.label, oldValue: snapshotTile(t), actorUserId: editor.userId });
   if (applied > 0 || creates > 0) {
     logTileAudit({
       eventId: eId,
@@ -1009,5 +1038,7 @@ export async function POST(
     created: creates,
     ignored,
     total: existingCount + creates,
+    replaced: replaced.length,
+    kept: replaceMode ? eventTiles.filter((t) => !t.mission).length : 0,
   });
 }
