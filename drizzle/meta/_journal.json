@@ -2423,6 +2423,13 @@
       "when": 1797624814000,
       "tag": "0420_poll_vote_name_match",
       "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1797624874000,
+      "tag": "0421_event_guild_kept",
+      "breakpoints": true
     }
   ]
 }

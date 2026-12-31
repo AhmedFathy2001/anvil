@@ -1,6 +1,6 @@
 {
   "name": "anvil",
-  "version": "1.30.55",
+  "version": "1.30.56",
   "private": true,
   "scripts": {
     "test:clanlisting": "npx tsx --test tests/clan-listing-start.test.ts",

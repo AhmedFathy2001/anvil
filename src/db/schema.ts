@@ -802,6 +802,9 @@ export const events = pgTable('events', {
   eventGuildCategoryId: text('event_guild_category_id'),
   eventGuildTextChannelId: text('event_guild_text_channel_id'),
   eventGuildVoiceChannelId: text('event_guild_voice_channel_id'),
+  // JSON (lib/eventDiscordExisting Kept): which of the ids above, and team roles, were in the server
+  // before Anvil, so are never renamed or deleted; and what Anvil let the teams into there.
+  eventGuildKept: text('event_guild_kept'),
   // The event's own picture (lib/eventImage). iconUrl is square — cards, the header, Discord — and
   // falls back to the host clan's logo, then the generated crest. bannerUrl is wide — the top of the
   // event page and its link preview. Both are our own uploaded media; null = not set.
@@ -5531,6 +5534,9 @@ export const eventDiscordMembers = pgTable('event_discord_members', {
   lastCheckedAt: text('last_checked_at'),
   lastError: text('last_error'),
   joinedAt: text('joined_at'),
+  // A role that was there before Anvil, given by Anvil to somebody who didn't have it: taken back when
+  // the event lets go of the role. Null when they had it already.
+  grantedRoleId: text('granted_role_id'),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
 }, (t) => [
   uniqueIndex('event_discord_members_unique').on(t.eventId, t.guildId, t.discordId),

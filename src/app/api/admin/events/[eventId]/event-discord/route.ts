@@ -9,12 +9,15 @@ import {
   adminStatus,
   clanRoleOnEvent,
   configureEventServer,
+  existingInServer,
   provisionClanPlanning,
   provisionEventServer,
   syncEventServerMembers,
   teardownClanPlanning,
   teardownEventServer,
+  pickFromServer,
 } from '@/lib/eventDiscord';
+import { parsePicks } from '@/lib/eventDiscordExisting';
 import { assignCohostBingoRoleToApprovedSignups, unassignCohostBingoRole } from '@/lib/discord-teams';
 import { refusePractice } from '@/lib/practiceGuard';
 
@@ -39,12 +42,17 @@ async function authorize(params: Promise<{ eventId: string }>) {
   return { id, actor, clan, role };
 }
 
-export async function GET(_request: Request, { params }: { params: Promise<{ eventId: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ eventId: string }> }) {
   // A practice board (lib/practice) has none of this (lib/practiceGuard).
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return practiceRefused;
   const auth = await authorize(params);
   if ('error' in auth) return auth.error;
+  // What the server already has, to pick from instead of making it again.
+  if (new URL(request.url).searchParams.has('existing')) {
+    const r = await existingInServer(auth.id, auth.clan.id, auth.actor.userId);
+    return 'error' in r ? NextResponse.json({ error: r.error }, { status: r.status }) : NextResponse.json(r);
+  }
   const status = await adminStatus(auth.id, auth.clan.id);
   if (!status) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   return NextResponse.json(status);
@@ -97,6 +105,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
       const m = await syncEventServerMembers(id);
       if (!m.ok) return NextResponse.json({ error: m.error }, { status: 400 });
       return NextResponse.json({ success: true, report: { provision: p, members: m }, status: await adminStatus(id, clan.id) });
+    }
+    case 'use-existing': {
+      if (!drivesEventServer) return denyEventServer();
+      const picks = parsePicks(body.picks);
+      if (!picks) return NextResponse.json({ error: 'Pick again: that choice could not be read.' }, { status: 400 });
+      const r = await pickFromServer(id, clan.id, actor.userId, picks);
+      if ('error' in r) return NextResponse.json({ error: r.error }, { status: r.status });
+      const status = await adminStatus(id, clan.id);
+      if (!r.provision.ok) return NextResponse.json({ error: r.provision.error, report: r, status }, { status: 400 });
+      return NextResponse.json({ success: true, report: r, status });
     }
     case 'planning': {
       const r = await provisionClanPlanning(id, clan.id);
