@@ -12,7 +12,7 @@
 // MOVE what the row carries before deleting it, which is what this does, rather than to leave litter
 // in the one tool an operator uses to check that identity merged.
 //
-// EVERY TABLE THAT NAMES A PERSON IS HANDLED HERE. There are ten, and the list is load-bearing: a
+// EVERY TABLE THAT NAMES A PERSON IS HANDLED HERE, and the list is load-bearing: a
 // table added later and forgotten would be silently cascade-deleted by the delete at the end.
 //
 //   accounts.player_id            NOT NULL, cascade   → moved
@@ -23,6 +23,7 @@
 //                                 open with the same clan is withdrawn first (one open ask per clan)
 //   event_invites.player_id       nullable, cascade   → moved, duplicates dropped
 //   character_reports.claimant_player_id nullable, set null → moved
+//   clan_poll_votes.matched_player_id nullable, set null → moved
 //   account_ownership_claims.claimant_player_id / owner_player_id  NOT NULL, cascade → both moved;
 //                                 a still-waiting claim left asking a person for their own character
 //                                 is withdrawn (never one already transferring — a claim's own
@@ -45,6 +46,7 @@ import {
   clanAuditLog,
   clanBans,
   clanJoinRequests,
+  clanPollVotes,
   clanRecruitRequests,
   eventInvites,
   h2hChallenges,
@@ -247,6 +249,9 @@ async function mergePeopleWith(
       .set({ claimantPlayerId: targetPlayerId })
       .where(eq(characterReports.claimantPlayerId, sourcePlayerId))
       .returning({ id: characterReports.id });
+
+    // Poll votes matched by Discord name to a character of theirs (lib/clanPollsDb).
+    await tx.update(clanPollVotes).set({ matchedPlayerId: targetPlayerId }).where(eq(clanPollVotes.matchedPlayerId, sourcePlayerId));
 
     // Staff views of this person (lib/staffAccess) follow them: ON DELETE CASCADE would otherwise
     // erase the record of who looked at them along with the husk.
