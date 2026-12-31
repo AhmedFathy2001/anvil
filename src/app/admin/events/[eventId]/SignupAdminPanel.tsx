@@ -472,7 +472,11 @@ export default function SignupAdminPanel({
         }
         if (statusFilter === 'captain') {
           if (!s.captainTeam) return false;
-        } else if (statusFilter !== 'all' && s.status !== statusFilter) {
+        } else if (statusFilter !== 'all') {
+          if (s.status !== statusFilter) return false;
+        } else if (s.status === 'withdrawn' && feeFilter === 'all') {
+          // Somebody taken off the event is gone from the list. A fee filter still finds them: a paid
+          // fee stays with the sign-up until it is refunded.
           return false;
         }
         if (teamFilter !== 'all') {
@@ -562,9 +566,19 @@ export default function SignupAdminPanel({
               {loading
                 ? 'Loading…'
                 : filtersActive
-                  ? `${visibleSignups.length} shown · ${activeSignups.length} active${withdrawnCount > 0 ? ` · ${withdrawnCount} withdrawn` : ''}`
-                  : `${activeSignups.length} active${withdrawnCount > 0 ? ` · ${withdrawnCount} withdrawn` : ''}`}
+                  ? `${visibleSignups.length} shown, ${activeSignups.length} active`
+                  : `${activeSignups.length} active`}
             </span>
+            {!loading && withdrawnCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={statusFilter === 'withdrawn'}
+                onClick={() => setStatusFilter(statusFilter === 'withdrawn' ? 'all' : 'withdrawn')}
+                className="text-xs text-text-muted underline underline-offset-2 hover:text-gold max-sm:min-h-11"
+              >
+                {statusFilter === 'withdrawn' ? 'Hide withdrawn' : `See ${withdrawnCount} withdrawn`}
+              </button>
+            )}
             {!loading && isAdmin && (
               <button
                 onClick={() => setAnswersModal({ signup: null })}
@@ -651,7 +665,7 @@ export default function SignupAdminPanel({
                 ariaLabel="Filter by status"
                 className="min-w-0"
                 options={[
-                  { value: 'all', label: 'All statuses' },
+                  { value: 'all', label: 'Everyone signed up' },
                   { value: 'pending', label: 'Pending' },
                   { value: 'approved', label: 'Approved' },
                   { value: 'captain', label: 'Captains' },
@@ -731,7 +745,7 @@ export default function SignupAdminPanel({
 
         {signups.length > 0 && visibleSignups.length === 0 && (
           <div className="text-center py-8 border border-dashed border-card-border rounded-xl">
-            <p className="text-text-muted text-sm">No sign-ups match these filters.</p>
+            <p className="text-text-muted text-sm">{filtersActive ? 'No sign-ups match these filters.' : 'Nobody is signed up right now.'}</p>
           </div>
         )}
 
