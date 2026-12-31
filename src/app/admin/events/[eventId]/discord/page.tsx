@@ -33,6 +33,15 @@ export default async function EventDiscordPage({ params }: { params: Promise<{ e
     db.select({ id: eventCohosts.id }).from(eventCohosts).where(and(eq(eventCohosts.eventId, id), eq(eventCohosts.status, 'accepted'))),
   ]);
 
+  const cohosted = !creator && cohosts.length > 0;
+  // Where the teams of a co-hosted event talk leads its page; any other event has it (and only once it
+  // was ever set up) in the fold. A creator space never co-hosts (lib/coHost coHostKindRefusal).
+  const server = (
+    <div id="event-discord-server" className="scroll-mt-24">
+      <EventDiscordServerPanel eventId={id} />
+    </div>
+  );
+
   // The page leads with the few answers most hosts need (EventDiscordClient); everything else Anvil
   // does in Discord for this event sits in its one Advanced fold, unchanged.
   const advanced = (
@@ -41,12 +50,7 @@ export default async function EventDiscordPage({ params }: { params: Promise<{ e
       <div id="event-discord-now" className="scroll-mt-24">
         <EventDiscordInventory eventId={id} />
       </div>
-      {/* A creator space never co-hosts (lib/coHost coHostKindRefusal): no co-host posts, no joint server. */}
-      {!creator && (
-        <div id="event-discord-server" className="scroll-mt-24">
-          <EventDiscordServerPanel eventId={id} />
-        </div>
-      )}
+      {!creator && !cohosted && server}
       <div id="event-discord-extra" className="scroll-mt-24">
         <EventWebhooksPanel eventId={id} teams={eventTeams} />
       </div>
@@ -55,8 +59,9 @@ export default async function EventDiscordPage({ params }: { params: Promise<{ e
 
   return (
     <div className="space-y-8">
+      {cohosted && server}
       <div id="event-discord-posts" className="scroll-mt-24">
-        <EventDiscordClient eventId={id} hasCohosts={!creator && cohosts.length > 0} advanced={advanced} />
+        <EventDiscordClient eventId={id} hasCohosts={cohosted} advanced={advanced} />
       </div>
       {/* The countdown post belongs with the rest of what this event says in Discord. Home keeps it as
           a shortcut once the board is ready; here it is always reachable until the start. */}

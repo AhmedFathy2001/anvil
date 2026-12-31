@@ -33,6 +33,9 @@ const inGuild = new Map<string, Set<string>>([
 let nextId = 1000;
 /** Members the bot may not rename (above its role, or the owner — 'u-host-admin' owns the fakes). */
 const nickRefused = new Set<string>();
+/** What the event server had before Anvil. */
+let serverChannels: Body[] = [];
+let serverRoles: Body[] = [];
 const realFetch = globalThis.fetch;
 
 function json(status: number, body: unknown): Response {
@@ -49,7 +52,11 @@ function fakeDiscord(method: string, path: string, body: Body): Response {
     return json(200, { id: m[1], name: m[1] === EVENT_GUILD ? 'AFK Spot x LFL' : 'LFL', icon: null, owner_id: 'u-host-admin' });
   }
   if (method === 'GET' && (m = path.match(/^\/guilds\/(\d+)\/members\/bot-1$/))) return json(200, { roles: ['bot-role'] });
+  if (method === 'GET' && (m = path.match(/^\/guilds\/(\d+)\/channels$/))) return json(200, m[1] === EVENT_GUILD ? serverChannels : []);
+  if (method === 'GET' && /^\/guilds\/\d+\/roles\/member-counts$/.test(path)) return json(200, { 'old-lfl': 24 });
+  if (method === 'GET' && (m = path.match(/^\/channels\/([^/]+)$/))) return json(200, serverChannels.find((c) => c.id === m![1]) ?? { id: m[1] });
   if (method === 'GET' && (m = path.match(/^\/guilds\/(\d+)\/roles$/))) {
+    if (m[1] === EVENT_GUILD && serverRoles.length) return json(200, [{ id: m[1], permissions: '0' }, { id: 'bot-role', permissions: String(1 << 3), position: 10 }, ...serverRoles]);
     return json(200, [{ id: m[1], permissions: '0' }, { id: 'bot-role', permissions: String(1 << 3) }]);
   }
   if (method === 'GET' && (m = path.match(/^\/guilds\/(\d+)\/members\/(.+)$/))) {
@@ -500,4 +507,103 @@ test('classic layout: a co-host’s own team gets channels in the co-host’s se
   assert.equal(await E.autoTeamChannels(ev.id, cohostClan, hostClan), true);
   await E.teardownAutoClanChannels(ev.id);
   assert.equal((await db.select().from(s.teamDiscordResources).where(eq(s.teamDiscordResources.teamId, theirs.id))).length, 0);
+});
+
+// ── A server that has things in it already ───────────────────────────────────────────────────────
+test('an event uses what its server already has, and never deletes or renames it', async () => {
+  const VIEW = String(1 << 10);
+  const hidden = [{ id: EVENT_GUILD, type: 0, deny: VIEW }];
+  serverChannels = [
+    { id: 'old-cat', name: 'AFK vs LFL', type: 4 },
+    { id: 'old-text', name: 'bingo-chat', type: 0, parent_id: 'old-cat', permission_overwrites: [...hidden, { id: 'old-lfl', type: 0, allow: String((1 << 10) | (1 << 15)) }] },
+    { id: 'old-voice', name: 'Bingo', type: 2, parent_id: 'old-cat', permission_overwrites: hidden },
+    { id: 'lobby', name: 'lobby', type: 0 },
+  ];
+  serverRoles = [
+    { id: 'old-lfl', name: 'DK LFL', permissions: '0', position: 2 },
+    { id: 'old-afk', name: 'The AFK Spot', permissions: '0', position: 3 },
+    { id: 'mods', name: 'LFL mods', permissions: String(1 << 13 | 1 << 4), position: 4 },
+    { id: 'high', name: 'High', permissions: '0', position: 20 },
+    { id: 'bots', name: 'Some bot', permissions: '0', position: 1, managed: true },
+  ];
+  const [ev] = await db.insert(s.events).values({ clanId: hostClan, name: 'Rematch', boardSize: 5, teamFormation: 'per_clan', discordLayout: 'joint', eventGuildId: EVENT_GUILD, eventGuildClanId: hostClan }).returning();
+  const [afk] = await db.insert(s.teams).values({ eventId: ev.id, name: 'AFK Spot', color: '#ff0000', clanId: hostClan }).returning();
+  const [lfl] = await db.insert(s.teams).values({ eventId: ev.id, name: 'LFL', color: '#0000ff', clanId: cohostClan }).returning();
+  await db.insert(s.eventCohosts).values({ eventId: ev.id, clanId: cohostClan, status: 'accepted', teamId: lfl.id });
+
+  // Only the clan that bound the server, and only somebody who manages it.
+  assert.ok('error' in (await E.existingInServer(ev.id, cohostClan, cohostAdminUser)));
+  assert.ok('error' in (await E.existingInServer(ev.id, hostClan, cohostAdminUser)));
+  assert.ok('error' in (await E.pickFromServer(ev.id, hostClan, cohostAdminUser, { text: 'lobby' })));
+
+  // It was set up before anyone could pick: Anvil's own copies are there.
+  assert.ok((await E.provisionEventServer(ev.id)).ok);
+  const before = (await db.query.events.findFirst({ where: eq(s.events.id, ev.id) }))!;
+  const [madeAfk] = await db.select().from(s.teamDiscordResources).where(eq(s.teamDiscordResources.teamId, afk.id));
+
+  const got = await E.existingInServer(ev.id, hostClan, hostAdminUser);
+  assert.ok(!('error' in got));
+  assert.deepEqual(got.roles.map((r) => r.id).sort(), ['old-afk', 'old-lfl'], 'no staff role, none above the bot, no bot’s own');
+  assert.deepEqual([got.suggested.roles[afk.id], got.suggested.roles[lfl.id]], ['old-afk', 'old-lfl']);
+  assert.equal(got.roles.find((r) => r.id === 'old-lfl')?.members, 24);
+  assert.equal(got.roles.find((r) => r.id === 'old-lfl')?.opens, 1);
+  assert.equal(got.texts.find((c) => c.id === 'lobby')?.open, true);
+  assert.equal(got.current.text?.made, true);
+
+  const refused = async (picks: Parameters<typeof E.pickFromServer>[3]) => assert.ok('error' in (await E.pickFromServer(ev.id, hostClan, hostAdminUser, picks)));
+  await refused({ roles: { [afk.id]: 'mods' } });
+  await refused({ roles: { [afk.id]: 'old-lfl', [lfl.id]: 'old-lfl' } });
+  await refused({ text: 'old-voice' });
+  assert.equal((await db.query.events.findFirst({ where: eq(s.events.id, ev.id) }))!.eventGuildKept, null, 'a refusal changes nothing');
+
+  calls.length = 0;
+  const r = await E.pickFromServer(ev.id, hostClan, hostAdminUser, { category: 'old-cat', text: 'old-text', voice: 'old-voice', roles: { [afk.id]: 'old-afk', [lfl.id]: 'old-lfl' } });
+  assert.ok(!('error' in r) && r.provision.ok, JSON.stringify(r));
+  assert.equal(r.removed, 5, 'Anvil’s category, two channels and two roles');
+  const gone = calls.filter((c) => c.method === 'DELETE').map((c) => c.path.split('/').pop());
+  assert.ok([before.eventGuildCategoryId, before.eventGuildTextChannelId, before.eventGuildVoiceChannelId, madeAfk.roleId].every((id) => gone.includes(id!)));
+  assert.ok(!gone.some((id) => id!.startsWith('old-')));
+  assert.equal(calls.filter((c) => c.method === 'POST' && /\/(roles|channels)$/.test(c.path) && c.path.startsWith('/guilds')).length, 0, 'nothing new was made');
+  const lets = calls.find((c) => c.method === 'PUT' && c.path === '/channels/old-text/permissions/old-lfl');
+  assert.ok(BigInt(lets!.body.allow) & BigInt(1 << 15), 'what the role could already do there is kept');
+
+  // Again changes nothing, and a rename leaves the server's own role alone.
+  calls.length = 0;
+  assert.ok((await E.provisionEventServer(ev.id)).ok);
+  await db.update(s.teams).set({ name: 'AFK' }).where(eq(s.teams.id, afk.id));
+  await E.updateTeamEventDiscordIdentity(afk.id, hostClan);
+  assert.equal(calls.filter((c) => c.method === 'PATCH' || c.method === 'DELETE' || c.method === 'POST').length, 0);
+
+  // Taking the setup down lets go of all of it.
+  calls.length = 0;
+  const down = await E.teardownEventServer(ev.id);
+  assert.deepEqual([down.ok, down.deleted, down.kept], [true, 0, 5]);
+  assert.equal(calls.filter((c) => c.method === 'DELETE').length, 0);
+  const after = (await db.query.events.findFirst({ where: eq(s.events.id, ev.id) }))!;
+  assert.deepEqual([after.eventGuildTextChannelId, after.eventGuildKept], [null, null]);
+});
+
+test('an older event’s tidy-up leaves what a newer event took over', async () => {
+  serverChannels = [];
+  serverRoles = [];
+  const make = async (name: string) => (await db.insert(s.events).values({ clanId: hostClan, name, boardSize: 5, teamFormation: 'per_clan', discordLayout: 'joint', eventGuildId: EVENT_GUILD, eventGuildClanId: hostClan }).returning())[0].id;
+  const [first, second] = [await make('First'), await make('Second')];
+  const [t1] = await db.insert(s.teams).values({ eventId: first, name: 'LFL', color: '#0000ff', clanId: cohostClan }).returning();
+  const [t2] = await db.insert(s.teams).values({ eventId: second, name: 'LFL', color: '#0000ff', clanId: cohostClan }).returning();
+  await db.insert(s.eventCohosts).values([{ eventId: first, clanId: cohostClan, status: 'accepted', teamId: t1.id }, { eventId: second, clanId: cohostClan, status: 'accepted', teamId: t2.id }]);
+  assert.ok((await E.provisionEventServer(first)).ok);
+  const old = (await db.query.events.findFirst({ where: eq(s.events.id, first) }))!;
+  const [role] = await db.select().from(s.teamDiscordResources).where(eq(s.teamDiscordResources.teamId, t1.id));
+  serverChannels = [{ id: old.eventGuildCategoryId, name: 'First', type: 4 }, { id: old.eventGuildTextChannelId, name: 'first', type: 0 }, { id: old.eventGuildVoiceChannelId, name: 'First', type: 2 }];
+  serverRoles = [{ id: role.roleId, name: 'LFL', permissions: '0', position: 1 }];
+  const got = await E.existingInServer(second, hostClan, hostAdminUser);
+  assert.ok(!('error' in got));
+  assert.deepEqual([got.suggested.text, got.suggested.roles[t2.id]], [old.eventGuildTextChannelId, role.roleId], 'the last event here is the best guess');
+  const r = await E.pickFromServer(second, hostClan, hostAdminUser, { text: got.suggested.text!, roles: { [t2.id]: role.roleId! } });
+  assert.ok(!('error' in r) && r.provision.ok, JSON.stringify(r));
+  calls.length = 0;
+  assert.ok((await E.teardownEventServer(first)).ok);
+  const gone = calls.filter((c) => c.method === 'DELETE').map((c) => c.path.split('/').pop());
+  assert.ok(!gone.includes(old.eventGuildTextChannelId!) && !gone.includes(role.roleId!), 'still in use by the second');
+  assert.ok(gone.includes(old.eventGuildVoiceChannelId!), 'its own voice channel goes');
 });

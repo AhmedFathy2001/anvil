@@ -243,7 +243,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
               <section key={h} className="mb-5">
                 <div className="flex items-baseline justify-between gap-3 border-b border-card-border pb-1.5">
                   <h3 className="font-bold">{h}</h3>
-                  <span className="text-xs text-text-muted">{sum(list.map(groupSize))} tiles, {sum(list.map((g) => groupPoints(g, pay))).toLocaleString('en')} points</span>
+                  <span className="text-xs text-text-muted">{sum(list.map(groupSize))} of {total} tiles, {sum(list.map((g) => groupPoints(g, pay))).toLocaleString('en')} points</span>
                 </div>
                 <ul>
                   {shown.map((g) => (

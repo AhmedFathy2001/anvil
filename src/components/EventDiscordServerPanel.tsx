@@ -6,6 +6,7 @@ import { useDialog } from '@/components/Confirm';
 import type { AdminStatus } from '@/lib/eventDiscord';
 import Radio from '@/components/Radio';
 import CopyLinkButton from '@/components/CopyLinkButton';
+import EventDiscordReuse from '@/components/EventDiscordReuse';
 
 type Layout = AdminStatus['layout'];
 
@@ -40,6 +41,7 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
   const [layout, setLayout] = useState<Layout>('own');
   const [guildId, setGuildId] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [reuse, setReuse] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -63,7 +65,7 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
           : status?.layout === 'own'
             ? 'Delete your team channels?'
             : 'Delete your planning channels?',
-        body: 'The channels, their message history and the team roles will be deleted from Discord. You can rebuild them, but the history is gone.',
+        body: 'The channels, their message history and the team roles Anvil made will be deleted from Discord. You can rebuild them, but the history is gone. Anything you picked from the server stays.',
         confirmLabel: 'Delete',
       });
       if (!ok) return;
@@ -89,6 +91,7 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
         setLayout(data.status.layout);
       }
       setMessage({ kind: 'ok', text: okText ?? summarise(action, data?.report) });
+      if (action === 'use-existing') setReuse(false);
     } catch (e) {
       setMessage({ kind: 'error', text: (e as Error).message });
     } finally {
@@ -185,7 +188,7 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
             <div>
               <div className="font-semibold">{status.server.name}</div>
               <div className="text-[12px] text-text-muted">
-                {status.layout === 'joint' ? 'Joint event server' : 'Single server'} · shared text {status.sharedText ? '✓' : '—'} · shared voice {status.sharedVoice ? '✓' : '—'}
+                {status.layout === 'joint' ? 'Joint event server' : 'Single server'}, shared text {status.sharedText ? '✓' : 'not yet'}, shared voice {status.sharedVoice ? '✓' : 'not yet'}
               </div>
             </div>
           </div>
@@ -195,9 +198,16 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
         {status.layout !== 'own' && status.server && status.canManageEventServer && (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => run('setup-all')} disabled={!!busy} className="rounded-md bg-gold px-3 py-1.5 text-[13px] font-semibold text-black disabled:opacity-50">
-                {busy === 'setup-all' ? 'Working…' : status.provisioned ? 'Update roles + bring players in' : 'Create roles + channels and bring players in'}
-              </button>
+              {(status.provisioned || !status.boundByThisClan) && (
+                <button onClick={() => run('setup-all')} disabled={!!busy} className="rounded-md bg-gold px-3 py-1.5 text-[13px] font-semibold text-black disabled:opacity-50">
+                  {busy === 'setup-all' ? 'Working…' : status.provisioned ? 'Update roles + bring players in' : 'Create roles + channels and bring players in'}
+                </button>
+              )}
+              {status.provisioned && status.boundByThisClan && !reuse && (
+                <button onClick={() => setReuse(true)} disabled={!!busy} className="rounded-md border border-card-border px-3 py-1.5 text-[13px] disabled:opacity-50">
+                  Use what the server already has
+                </button>
+              )}
               {status.provisioned && (
                 <button onClick={() => run('sync-members')} disabled={!!busy} className="rounded-md border border-card-border px-3 py-1.5 text-[13px] disabled:opacity-50">
                   {busy === 'sync-members' ? 'Working…' : 'Re-check players'}
@@ -209,6 +219,17 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
                 </button>
               )}
             </div>
+            {status.boundByThisClan && (reuse || !status.provisioned) && (
+              <EventDiscordReuse
+                key={`${status.server.id}-${status.provisioned}`}
+                eventId={eventId}
+                teams={status.teams}
+                provisioned={status.provisioned}
+                busy={!!busy}
+                onSave={(picks) => void run('use-existing', { picks })}
+                onClose={status.provisioned ? () => setReuse(false) : undefined}
+              />
+            )}
             <p className="text-[12px] text-text-muted">
               Players who allowed auto-join are added straight away with their team role, and everyone in the server is nicknamed after the name they enrolled with. Everyone else gets one DM from the bot pointing to their Anvil event page, which shows their invite and a verification code. The DM never contains an invite link.
               {!status.autoJoinStoresGrants &&
@@ -243,8 +264,8 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
                 {ownTeams.map((t) => (
                   <li key={t.id}>
                     {status.layout === 'own'
-                      ? `${t.name}: channels in your server ${t.planning ? '✓' : '—'}`
-                      : `${t.name}: team role in the event server ${t.eventRole ? '✓' : '—'} · planning role + channels in your server ${t.planning ? '✓' : '—'}`}
+                      ? `${t.name}: channels in your server ${t.planning ? '✓' : 'not yet'}`
+                      : `${t.name}: team role in the event server ${t.eventRole ? '✓' : 'not yet'}, planning role + channels in your server ${t.planning ? '✓' : 'not yet'}`}
                   </li>
                 ))}
               </ul>
@@ -280,8 +301,8 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
         {status.layout !== 'own' && status.members.length > 0 && (
           <div className="space-y-2">
             <div className="font-semibold">
-              Players · {counts.joined} in · {counts.pending} not yet
-              {counts.noDiscord > 0 && ` · ${counts.noDiscord} without Discord`}
+              Players: {counts.joined} in, {counts.pending} not yet
+              {counts.noDiscord > 0 && `, ${counts.noDiscord} without Discord`}
             </div>
             {counts.notRenamed > 0 && (
               <p className="text-[12px] text-yellow-300/90">
@@ -303,8 +324,8 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
                       <td className={`px-3 py-1.5 ${MEMBER_STATUS[m.status].cls}`}>
                         {MEMBER_STATUS[m.status].label}
                         {m.method === 'auto' && ' (auto)'}
-                        {m.status === 'pending' && m.dmStatus === 'failed' && ' · DM failed'}
-                        {m.status === 'pending' && m.dmStatus === 'sent' && ' · DM sent'}
+                        {m.status === 'pending' && m.dmStatus === 'failed' && ', DM failed'}
+                        {m.status === 'pending' && m.dmStatus === 'sent' && ', DM sent'}
                         {m.lastError && <div className="text-[11px] text-yellow-300/90">{m.lastError}</div>}
                       </td>
                     </tr>
@@ -326,15 +347,18 @@ export default function EventDiscordServerPanel({ eventId }: { eventId: number }
 function summarise(action: string, report: unknown): string {
   type Counts = Partial<Record<'joined' | 'autoJoined' | 'pending' | 'dmSent' | 'dmFailed' | 'noDiscord' | 'membersAssigned' | 'membersNotInServer', number>>;
   const r = (report ?? {}) as Counts & { members?: Counts };
-  if (action === 'setup-all') {
+  if (action === 'setup-all' || action === 'use-existing') {
     const m = r.members ?? {};
-    return `Done. ${m.joined ?? 0} in the server (${m.autoJoined ?? 0} added automatically), ${m.pending ?? 0} still to join, ${m.dmSent ?? 0} DMed${m.dmFailed ? `, ${m.dmFailed} couldn’t be DMed` : ''}${m.noDiscord ? `, ${m.noDiscord} have no Discord linked` : ''}.`;
+    const { removed, notRemoved } = r as { removed?: number; notRemoved?: number };
+    const swaps = `${removed ? ` Deleted ${removed} Anvil had made.` : ''}${notRemoved ? ` ${notRemoved} Anvil had made couldn’t be deleted: remove ${notRemoved === 1 ? 'it' : 'them'} in Discord.` : ''}`;
+    return `Done.${swaps} ${m.joined ?? 0} in the server (${m.autoJoined ?? 0} added automatically), ${m.pending ?? 0} still to join, ${m.dmSent ?? 0} DMed${m.dmFailed ? `, ${m.dmFailed} couldn’t be DMed` : ''}${m.noDiscord ? `, ${m.noDiscord} have no Discord linked` : ''}.`;
   }
   if (action === 'sync-members') {
     return `${r.joined ?? 0} in the server, ${r.pending ?? 0} still to join${r.dmSent ? `, ${r.dmSent} newly DMed` : ''}.`;
   }
   if (action === 'teardown-planning' || action === 'teardown-event-server') {
-    const t = r as { deleted?: number; failed?: number };
+    const t = r as { deleted?: number; failed?: number; kept?: number };
+    if (t.kept) return `Deleted ${t.deleted ?? 0} Anvil had made. ${t.kept} that ${t.kept === 1 ? 'was' : 'were'} there before, or that another event uses, stay.`;
     if (!t.deleted && !t.failed) return 'Nothing to delete: it was already gone.';
     return action === 'teardown-planning'
       ? `Deleted ${t.deleted ?? 0} ${t.deleted === 1 ? 'team’s' : 'teams’'} planning role + text and voice channels from your server. Team roles in the event server stay until you delete those too.`
