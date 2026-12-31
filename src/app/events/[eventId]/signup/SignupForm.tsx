@@ -1,7 +1,7 @@
 'use client';
 
 import { characterState, mayJoinWith } from '@/lib/characterState';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { BOSSES, SKILLS, SKILL_LABELS, SKILL_ALIASES } from '@/lib/constants';
 import type { SignupProfile, HoursRange } from '@/lib/signup';
@@ -15,6 +15,7 @@ import AddCharacterClient from '@/app/profile/AddCharacterClient';
 import LinkAccountClient from '@/app/profile/LinkAccountClient';
 import NameCharacterInline from '@/components/NameCharacterInline';
 import EnterEvent from '@/app/events/[eventId]/EnterEvent';
+import SignedUpCard from './SignedUpCard';
 import Checkbox, { CheckboxBox } from '@/components/Checkbox';
 import Radio from '@/components/Radio';
 import { useDialog } from '@/components/Confirm';
@@ -120,7 +121,7 @@ interface Props {
    * same questions, same accounts, same fee — but the entry lands on that team, approved, so say so
    * rather than letting someone submit believing they're entering the draft pool.
    */
-  invite?: { token: string; teamName: string } | null;
+  invite?: { token: string; teamId: number; teamName: string } | null;
   /** The clan hosting the event, for naming a character inline (null for a creator space's event). */
   host?: { slug: string; name: string; path: string; viewerIsStaff: boolean } | null;
   /** A creator space's event (lib/creatorSpaces): no clan, no member list — just "join". */
@@ -342,7 +343,20 @@ export default function SignupForm({
   const [error, setError] = useState<string | null>(null);
   const [bossFilter, setBossFilter] = useState('');
   const [skillFilter, setSkillFilter] = useState('');
-  const [savedAt, setSavedAt] = useState<string | null>(null);
+  // Signed up: the page is the confirmation, and the form is folded behind "Change my sign-up".
+  const signedUp = !!existingSignup && existingSignup.status !== 'withdrawn';
+  const [editing, setEditing] = useState(false);
+  const [justSaved, setJustSaved] = useState<'joined' | 'updated' | null>(null);
+  // The save isn't over until the page has caught up with it, so the button waits for the refresh too.
+  const [refreshing, startRefresh] = useTransition();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const formTopRef = useRef<HTMLDivElement>(null);
+  // The save button is at the foot of a long form: bring the answer to them.
+  useEffect(() => {
+    if (!justSaved || !signedUp) return;
+    cardRef.current?.scrollIntoView({ block: 'center' });
+    cardRef.current?.focus({ preventScroll: true });
+  }, [justSaved, signedUp]);
 
   // One troll line per event, stable across renders and visitors.
   const trollLine = useMemo(
@@ -439,8 +453,12 @@ export default function SignupForm({
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to save sign-up');
       }
-      setSavedAt(new Date().toISOString());
-      router.refresh();
+      const outcome = signedUp ? 'updated' : 'joined';
+      startRefresh(() => {
+        setJustSaved(outcome);
+        setEditing(false);
+        router.refresh();
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save sign-up');
     } finally {
@@ -462,6 +480,8 @@ export default function SignupForm({
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to withdraw');
       }
+      setJustSaved(null);
+      setEditing(false);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to withdraw');
@@ -550,22 +570,54 @@ export default function SignupForm({
   const heldSelected = myAccounts.some((a) => (selectedIds.has(a.id) || selectedIds.size === 0) && characterState(a) === 'awaiting-manual');
   const isWithdrawn = existingSignup?.status === 'withdrawn';
   const isLocked = !windowOpen && !isWithdrawn;
+  // An invite only has something to say while it would still change where they play.
+  const inviteToUse = invite && !(signedUp && seatedTeam?.id === invite.teamId) ? invite : null;
+  // On a team already and opening another team's link: the form stays open, since sending it moves them.
+  const formOpen = !signedUp || editing || (!!inviteToUse && !isLocked && !justSaved);
 
   return (
     <form onSubmit={submit} className="space-y-6">
-      {invite && (
+      {signedUp && existingSignup && (
+        <SignedUpCard
+          ref={cardRef}
+          eventId={eventId}
+          state={existingSignup.status === 'approved' ? 'in' : heldSelected ? 'held' : 'waiting'}
+          justSaved={justSaved}
+          names={myAccounts.filter((a) => signedUpMemberIds.includes(a.id)).map((a) => a.rsn)}
+          team={seatedTeam}
+          fee={event.signupFee}
+          feeStatus={fee?.status ?? null}
+          startDate={event.startDate}
+          deadline={event.signupDeadline}
+          needsPlugin={!myAccounts.some((a) => pluginSeenIds.includes(a.id) && signedUpMemberIds.includes(a.id))}
+          canChange={!isLocked}
+          formOpen={formOpen}
+          onChange={() => {
+            setJustSaved(null);
+            setEditing(true);
+            requestAnimationFrame(() => formTopRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+          }}
+          onWithdraw={windowOpen ? withdraw : null}
+          withdrawing={withdrawing}
+          error={formOpen ? null : error}
+        />
+      )}
+      {inviteToUse && (
         <div className="border border-gold/30 bg-gold/10 rounded-xl p-4 text-sm">
           <p className="font-medium text-gold">
-            You&apos;re joining <strong>{invite.teamName}</strong> by invite.
+            {signedUp ? 'This link moves you to' : 'You’re joining'} <strong>{inviteToUse.teamName}</strong>
+            {signedUp ? '.' : ' by invite.'}
           </p>
           <p className="text-text-muted text-xs mt-1">
             {heldSelected
               ? 'Submit as normal. Your place on that team is held until this clan’s staff confirm your character, then you go straight onto it with no host approval. Signing in to the Anvil plugin on that character confirms it at once.'
-              : 'Fill this in as normal — you go straight onto that team when you submit, with no waiting on a host to approve you.'}
+              : signedUp
+                ? `Press Save changes below to switch${seatedTeam ? `. To stay with ${seatedTeam.name}, do nothing` : ' teams'}.`
+                : 'Fill this in as normal — you go straight onto that team when you submit, with no waiting on a host to approve you.'}
           </p>
         </div>
       )}
-      {teamChoice && (
+      {formOpen && teamChoice && (
         <div className="border border-card-border rounded-xl p-4 bg-card-bg">
           <h2 className="text-sm font-bold flex items-center gap-2 mb-1">
             <span className="w-1 h-4 bg-gold rounded-full" />
@@ -620,7 +672,7 @@ export default function SignupForm({
       )}
 
       {/* Auto-balance / solo (lib/teamPlacement): nothing to choose, so say what will happen. */}
-      {(placement === 'auto' || placement === 'solo') && (
+      {!signedUp && (placement === 'auto' || placement === 'solo') && (
         <div className="border border-card-border rounded-xl p-4 bg-card-bg text-sm">
           {seatedTeam ? (
             <p>
@@ -637,40 +689,7 @@ export default function SignupForm({
         </div>
       )}
 
-      {/* Status / window banner */}
-      {existingSignup && !isWithdrawn && (
-        <div className="border border-accent-green/30 bg-accent-green/10 rounded-xl p-4 text-sm">
-          <p className="font-medium text-accent-green-light">
-            {existingSignup.status === 'approved'
-              ? 'You’re in.'
-              : heldSelected
-                ? 'Sign-up received. It is held until this clan’s staff confirm your character is yours; signing in to the Anvil plugin on it confirms it at once.'
-                : 'Sign-up received — the hosts still need to approve it.'}
-          </p>
-          {/* What happens next, so "signed up" isn't the end of the trail. */}
-          <ul className="text-text-muted text-xs mt-2 space-y-1 list-disc pl-4">
-            {event.signupFee ? <li>Pay the {event.signupFee.toLocaleString()} gp fee in-game — see Fee below.</li> : null}
-            {event.startDate ? (
-              <li suppressHydrationWarning>
-                It starts {new Date(event.startDate).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Your team is posted on the event page before then.
-              </li>
-            ) : (
-              <li>The hosts will set a start time and post the teams on the event page.</li>
-            )}
-            {!myAccounts.some((a) => pluginSeenIds.includes(a.id) && (selectedIds.has(a.id) || selectedIds.size === 0)) && (
-              <li>
-                Run the Anvil plugin in RuneLite so your drops and levels count by themselves.{' '}
-                <ClanLink href="/guide/plugin" className="text-gold hover:underline">
-                  How to set it up
-                </ClanLink>
-              </li>
-            )}
-            <li>
-              {windowOpen ? 'You can change your answers until the deadline.' : 'Sign-ups are closed — your answers are locked in.'}
-            </li>
-          </ul>
-        </div>
-      )}
+      {/* Window banner */}
       {isWithdrawn && (
         <div className="border border-yellow-500/30 bg-yellow-500/10 rounded-xl p-4 text-sm">
           <p className="font-medium text-yellow-300">You withdrew from this event.</p>
@@ -687,7 +706,8 @@ export default function SignupForm({
         </div>
       )}
 
-      {/* Fee + deadlines summary */}
+      {/* Fee + deadlines summary (the signed-up card carries these once they're in) */}
+      {!signedUp && (
       <div className="border border-card-border rounded-xl p-4 bg-card-bg grid sm:grid-cols-3 gap-4 text-xs">
         <div>
           <div className="text-text-muted uppercase tracking-wide">Sign-up fee</div>
@@ -710,6 +730,8 @@ export default function SignupForm({
           </div>
         </div>
       </div>
+
+      )}
 
       {/* WHO TO PAY, BEFORE THEY COMMIT. The payment report below only exists once a sign-up does,
           so somebody deciding whether to enter used to see a price and no one to give it to. */}
@@ -741,6 +763,9 @@ export default function SignupForm({
         <PaymentReportSection eventId={eventId} fee={fee} isLocked={isLocked} creator={creator} />
       )}
 
+      <div ref={formTopRef} />
+      {formOpen && (
+      <>
       {/* Account picker — single (radio) at maxAccounts=1, else a capped multi-select. */}
       <fieldset className="border border-card-border rounded-xl p-4 bg-card-bg space-y-3">
         <legend className="px-2 text-sm font-bold text-gold">Playing as</legend>
@@ -1039,39 +1064,43 @@ export default function SignupForm({
           {error}
         </div>
       )}
-      {savedAt && !error && (
-        <div className="text-sm text-accent-green-light">Saved.</div>
-      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="submit"
-          disabled={submitting || isLocked}
+          disabled={submitting || refreshing || isLocked}
           className="text-sm font-medium bg-accent-green/20 text-accent-green-light border border-accent-green/30 px-4 py-2 rounded-lg hover:bg-accent-green/30 transition-colors disabled:opacity-50"
         >
-          {submitting
+          {submitting || refreshing
             ? 'Saving…'
             : existingSignup && !isWithdrawn
               ? 'Save changes'
               : 'Submit sign-up'}
         </button>
-        {existingSignup && !isWithdrawn && windowOpen && (
+        {signedUp && editing && (
           <button
             type="button"
-            onClick={withdraw}
-            disabled={withdrawing}
-            className="text-sm font-medium border border-red-400/30 text-red-400 px-4 py-2 rounded-lg hover:bg-red-400/10 transition-colors disabled:opacity-50"
+            onClick={() => {
+              setError(null);
+              setEditing(false);
+              cardRef.current?.scrollIntoView({ block: 'center' });
+            }}
+            className="text-sm font-medium text-text-muted hover:text-foreground px-3 py-2"
           >
-            {withdrawing ? 'Withdrawing…' : 'Withdraw'}
+            Cancel
           </button>
         )}
+        {!signedUp && (
         <ClanLink
           href={`/events/${eventId}`}
           className="text-sm font-medium text-text-muted hover:text-foreground px-3 py-2"
         >
           Back to event
         </ClanLink>
+        )}
       </div>
+      </>
+      )}
     </form>
   );
 }
@@ -1173,7 +1202,7 @@ function PaymentReportSection({
             disabled={saving || isLocked}
             ariaLabel="I paid this person"
             options={[
-              { value: '', label: '— No report (skip) —' },
+              { value: '', label: 'Nobody yet' },
               ...collectors.map((c) => ({
                 value: String(c.id),
                 label: `${c.displayName}${c.discordUsername ? ` (@${c.discordUsername})` : ''} · ${c.role}`,
