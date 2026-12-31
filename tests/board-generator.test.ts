@@ -661,6 +661,23 @@ test('combat skills can be left out, and the list still fills', () => {
   assert.ok(!fits(attack, settings({ noCombatXp: true }), true));
 });
 
+test('a harder tile that fills an easier one too is never dealt beside it: a 500 Tombs is also a 400', () => {
+  const s = hunt({ days: 14, team: 30, pace: 'sweaty', steps: 4, perLevel: levelSplit('hard', 300) });
+  const one = (tasks: typeof pool, what: string) => {
+    const of = tasks.flatMap((t) => (t.oneOf ? [t.oneOf] : []));
+    assert.equal(new Set(of).size, of.length, `${what}: ${tasks.filter((t) => t.oneOf).map((t) => t.id)}`);
+    return of.length;
+  };
+  let some = 0;
+  for (const seed of seeds) {
+    const { groups, short } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed });
+    assert.ok(short <= 2, `seed ${seed}: ${short} short`);
+    some += one(groups.flatMap((g) => (g.task ? [g.task] : [])), `hunt ${seed}`);
+    one(dealBoard({ slots: blanks(25), pool, settings: settings(applyTheme(THEMES.find((t) => t.key === 'raids')!, settings())), shape: 'grid', grid: five, seed }).flatMap((x) => (x.kind === 'dealt' ? [x.tile.task] : [])), `board ${seed}`);
+  }
+  assert.ok(some > 0);
+});
+
 test('Nex is a mass: a team gets a full party of kills from one', () => {
   const s = hunt({ days: 30, team: 40, pace: 'sweaty', steps: 4, perLevel: levelSplit('hard', 300) });
   const nex = pacedPool(huntPool, s.pace).find((t) => t.id === 'kc:nex')!;

@@ -357,7 +357,7 @@ function ideaTasks(base: readonly PoolTask[], sourceOf: ReturnType<typeof quicke
       id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', mix: d.mix, ...(d.also ? { also: d.also } : {}), style: d.style, group: d.family.startsWith('from:') ? d.family : `idea:${d.id}`, groupName: d.name, family: d.family,
       level: d.level, skill: skillPoints({ id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', style: d.style, level: d.level }), hours: average, strong: Math.min(strong, average), casual: casualTime(average, slow ?? average * factor), icon: d.iconItem ? itemIconUrl(d.iconItem) : (deriveTileIcon(picture) ?? byId.get(d.like?.ids[0] ?? '')?.icon ?? null), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
       label: d.label, track: d.amountIn === 'stat' || d.amountIn === 'parts' ? 'hiscores' : 'plugin', star: !d.hidden && !d.again, ...(d.again ? { again: true } : {}),
-      ...(d.labelOne ? { labelOne: d.labelOne } : {}), ...(d.amountIn ? { amountIn: d.amountIn } : {}), ...(d.pvp ? { pvp: true } : {}), ...(d.crew ? { crew: d.crew } : {}),
+      ...(d.labelOne ? { labelOne: d.labelOne } : {}), ...(d.amountIn ? { amountIn: d.amountIn } : {}), ...(d.pvp ? { pvp: true } : {}), ...(d.crew ? { crew: d.crew } : {}), ...(d.oneOf ? { oneOf: d.oneOf } : {}),
       row: { ...rows[i], category: d.name, ...(told ? { effortConfig: { expectedHours: Math.max(0.1, Math.round(average * 10) / 10) } } : {}) },
     });
   });
