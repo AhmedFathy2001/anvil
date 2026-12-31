@@ -88,6 +88,27 @@ test('the new list takes the old one\u2019s place; a mission and a tile with pri
   assert.equal(await parts(id), 0, 'the combo took its part with it');
 });
 
+test('a prize put on a tile while the new list is being saved stops the swap', async () => {
+  const id = await hunt();
+  const [old] = (await db.select().from(s.tiles).where(eq(s.tiles.eventId, id))).filter((t) => t.label === 'Old one');
+  const other = await pool.connect();
+  try {
+    // A treasurer's save that has written its entry and not finished: it holds the tile.
+    await other.query('begin');
+    await other.query("insert into coffer_entries (clan_id, kind, amount, status, event_id, tile_id, place) values ($1, 'pool', -5, 'reserved', $2, $3, 0)", [clanId, id, old.id]);
+    const swap = send(id, { rows, replace: true });
+    const first = await Promise.race([swap.then(() => 'done'), new Promise((r) => setTimeout(() => r('waiting'), 700))]);
+    assert.equal(first, 'waiting');
+    await other.query('commit');
+    const r = await swap;
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+  } finally {
+    other.release();
+  }
+  assert.equal((await board(id)).length, 5);
+  assert.equal(await parts(id), 1);
+});
+
 test('one bad row and nothing goes', async () => {
   const id = await hunt();
   const before = await board(id);

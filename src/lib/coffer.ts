@@ -780,6 +780,26 @@ export async function tileCofferMoney(tileId: number): Promise<{ pool: boolean; 
   return { pool, awards: awards.length };
 }
 
+/**
+ * tileCofferMoney for many tiles at once: the ones with money on them. Pass the transaction that has
+ * those tile rows locked and the answer holds until it ends, because a new entry has to lock its tile too.
+ */
+export async function tilesWithCofferMoney(tileIds: readonly number[], exec: Pick<typeof db, 'select'> = db): Promise<Set<number>> {
+  if (tileIds.length === 0) return new Set();
+  // clan-scope: global -- keyed by tile ids whose event and clan the caller has already settled.
+  const rows = await exec
+    .select({ tileId: cofferEntries.tileId })
+    .from(cofferEntries)
+    .where(and(
+      inArray(cofferEntries.tileId, [...tileIds]),
+      or(
+        and(eq(cofferEntries.kind, 'pool'), eq(cofferEntries.place, 0), inArray(cofferEntries.status, [...LIVE_POOL_STATUSES])),
+        and(eq(cofferEntries.kind, 'award'), inArray(cofferEntries.status, ['planned', 'reserved', 'paid'])),
+      ),
+    ));
+  return new Set(rows.flatMap((r) => (r.tileId != null ? [r.tileId] : [])));
+}
+
 /** Every tile prize hold on an event goes back: the board is being rebuilt or deleted. Never a paid row. */
 export async function releaseEventTilePools(eventId: number, userId: number | null = null, exec: Pick<typeof db, 'update'> = db): Promise<void> {
   // clan-scope: global -- keyed by an event id whose clan the caller has already settled.

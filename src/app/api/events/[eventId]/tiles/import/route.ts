@@ -16,8 +16,8 @@ import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { MAX_EASE_OPTIONS } from '@/lib/raceEase';
 import { verifyEventTreasurer, verifyTileEditorForEvent } from '@/lib/auth';
 import { KEPT_OFF_ERROR, tileWorkKeptOff } from '@/lib/boardOwner';
-import { parsePlacePrize, tileDeleteNeedsTreasurer } from '@/lib/challengePrizes';
-import { tileCofferMoney } from '@/lib/coffer';
+import { parsePlacePrize } from '@/lib/challengePrizes';
+import { tilesWithCofferMoney } from '@/lib/coffer';
 import { logTileAudit, snapshotTile } from '@/lib/tile-audit';
 import { getItemMapping, itemsByName, type MappingItem } from '@/lib/osrsItems';
 import { parseTileWorkbook } from '@/lib/tileSpreadsheet';
@@ -597,6 +597,12 @@ function isNoopUpdate(updateSet: Record<string, unknown>, tile: Record<string, u
   return true;
 }
 
+const PRIZE_COLUMNS = { id: tiles.id, parentTileId: tiles.parentTileId, places: tiles.places };
+/** Board tiles with a prize on them or on one of their parts. `money` is the tiles the coffer has entries for. */
+function prizeTiles(list: { id: number; parentTileId: number | null; places: unknown }[], money: ReadonlySet<number>): Set<number> {
+  return new Set(list.flatMap((t) => (parsePlacePrize(t.places) || money.has(t.id) ? [t.parentTileId ?? t.id] : [])));
+}
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
@@ -699,9 +705,8 @@ export async function POST(
       return NextResponse.json({ error: 'Only a Point Hunt that has not started can have its whole list replaced.' }, { status: 400 });
     }
     // clan-scope: ok, the event was proved above; these are only this event's tiles.
-    const parts = await db.select({ id: tiles.id, parentTileId: tiles.parentTileId, places: tiles.places }).from(tiles).where(and(eq(tiles.eventId, eId), isNotNull(tiles.parentTileId)));
-    const withMoney = new Set<number>();
-    for (const t of [...eventTiles, ...parts]) if (parsePlacePrize(t.places) || tileDeleteNeedsTreasurer(await tileCofferMoney(t.id))) withMoney.add(t.parentTileId ?? t.id);
+    const all = await db.select(PRIZE_COLUMNS).from(tiles).where(eq(tiles.eventId, eId));
+    const withMoney = prizeTiles(all, await tilesWithCofferMoney(all.map((t) => t.id)));
     replaced = eventTiles.filter((t) => !t.mission && !withMoney.has(t.id));
     const going = new Set(replaced.map((t) => t.id));
     eventTiles = eventTiles.filter((t) => !going.has(t.id)).map((t, position) => ({ ...t, position }));
@@ -980,7 +985,17 @@ export async function POST(
 
   let applied = 0;
   let unchanged = 0;
-  await db.transaction(async (tx) => {
+  const saved = await db.transaction(async (tx) => {
+    if (replaceMode) {
+      // The list can have moved on while the rows were checked. Locked, nothing more can happen to these
+      // tiles: a prize needs the lock too. One that got a prize since, or a list that changed, stops it all.
+      // clan-scope: ok, the event was proved above; these are only this event's tiles.
+      const now = await tx.select({ ...PRIZE_COLUMNS, mission: tiles.mission }).from(tiles).where(eq(tiles.eventId, eId)).for('update');
+      const money = prizeTiles(now, await tilesWithCofferMoney(now.map((t) => t.id), tx));
+      const going = now.filter((t) => t.parentTileId == null && !t.mission && !money.has(t.id));
+      const planned = new Set(replaced.map((t) => t.id));
+      if (going.length !== planned.size || going.some((t) => !planned.has(t.id))) return false;
+    }
     if (replaced.length > 0) {
       await tx.delete(tiles).where(inArray(tiles.id, replaced.map((t) => t.id)));
       // The ones that stay close up, their parts with them.
@@ -1012,7 +1027,9 @@ export async function POST(
       // Keep boardSize == tile count so the Leagues/race display helpers stay accurate.
       await tx.update(events).set({ boardSize: existingCount + creates }).where(eq(events.id, eId));
     }
+    return true;
   });
+  if (!saved) return NextResponse.json({ error: 'Somebody changed this list while you were replacing it, so nothing was saved. Close this, look at the list, then try again.' }, { status: 409 });
 
   // History: a single summary entry per import (per-tile diffs would flood the timeline on a
   // big sheet). Records who imported and how many tiles were changed / created.
