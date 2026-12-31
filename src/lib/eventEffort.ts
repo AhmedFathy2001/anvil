@@ -15,6 +15,7 @@ import { RAID_LUCK_SETTING_KEY } from '@/lib/raidLuck';
 import { capabilityShares, type CapabilityShares } from '@/lib/capabilityPool';
 import { boardActivityKeys } from '@/lib/draftCoverage';
 import { isPointsMode } from '@/lib/utils';
+import { settledTeamSize, type TeamSizeFacts } from '@/lib/expectedTeam';
 import { tileBalanceRevision } from '@/lib/tileBalanceRevision';
 import { gradeEfforts, type EffortGrade } from '@/lib/effortGrade';
 
@@ -30,12 +31,15 @@ function parseJson(stored: string | null | undefined): unknown {
   }
 }
 
+/** The event fields the effort model reads. */
+export type EffortEvent = Pick<EventRow, 'id' | 'startDate' | 'endDate' | 'scoringMode' | 'signupsEnabled' | 'signupDeadline' | 'draftStatus' | 'teamCap'>;
+
 /** Everything analyzeEffort is told about the event, and whose capability it was priced for. */
 export async function effortOptionsFor(
-  event: Pick<EventRow, 'id' | 'startDate' | 'endDate' | 'scoringMode'>,
+  event: EffortEvent,
   clanId: number,
   eventTiles: Parameters<typeof boardActivityKeys>[0],
-): Promise<{ opts: Parameters<typeof analyzeEffort>[1]; capability: CapabilityShares }> {
+): Promise<{ opts: Parameters<typeof analyzeEffort>[1]; capability: CapabilityShares; team: TeamSizeFacts }> {
   const [stored, storedRaidRates] = await Promise.all([getSetting(clanId, BALANCE_RATES_SETTING_KEY), getSetting(clanId, RAID_LUCK_SETTING_KEY)]);
 
   // Event window for the realizability (lottery) classification: falls back to the model's
@@ -46,7 +50,8 @@ export async function effortOptionsFor(
       : null;
 
   // Players per team: a team-tracked XP/KC goal is fed by every member at once. Before the draft
-  // there are no placed players, so approved sign-ups over the planned teams stand in.
+  // there are no placed players, so approved sign-ups over the planned teams stand in. Only once the
+  // line-up is settled (lib/expectedTeam): early sign-ups say nothing about how big the teams will be.
   const [teamCount, placed, approved] = await Promise.all([
     db.select({ n: count() }).from(teams).where(eq(teams.eventId, event.id)),
     db.select({ n: count() }).from(eventParticipants).where(and(eq(eventParticipants.eventId, event.id), isNotNull(eventParticipants.teamId))),
@@ -54,7 +59,16 @@ export async function effortOptionsFor(
   ]);
   const nTeams = teamCount[0]?.n ?? 0;
   const players = (placed[0]?.n ?? 0) || (approved[0]?.n ?? 0);
-  const teamSize = nTeams > 0 && players > 0 ? players / nTeams : null;
+  const team: TeamSizeFacts = {
+    players,
+    teams: nTeams,
+    cap: event.teamCap,
+    signupsEnabled: event.signupsEnabled,
+    signupDeadline: event.signupDeadline,
+    startDate: event.startDate,
+    draftDone: event.draftStatus === 'completed',
+  };
+  const teamSize = settledTeamSize(team, Date.now());
 
   // Who it's priced for: the sign-up pool, else the clan, else the curated floors (lib/capabilityPool).
   // Best-effort: a read hiccup prices on the floors rather than failing.
@@ -75,6 +89,7 @@ export async function effortOptionsFor(
       capabilityShares: new Map([...capability.shares].map(([k, v]) => [k, v.share])),
     },
     capability,
+    team,
   };
 }
 
@@ -87,7 +102,7 @@ const gradeCache = new Map<number, { revision: string; at: number; grades: Map<n
  * Each board tile's difficulty word (lib/effortGrade), from the same effort report the balance panel
  * shows. Best-effort: an empty map when the model can't run.
  */
-export async function eventEffortGrades(event: Pick<EventRow, 'id' | 'clanId' | 'startDate' | 'endDate' | 'scoringMode'>): Promise<Map<number, EffortGrade>> {
+export async function eventEffortGrades(event: EffortEvent & Pick<EventRow, 'clanId'>): Promise<Map<number, EffortGrade>> {
   try {
     const eventTiles = await db.query.tiles.findMany({ where: eventBoardTiles(event.id) });
     const revision = tileBalanceRevision(eventTiles);

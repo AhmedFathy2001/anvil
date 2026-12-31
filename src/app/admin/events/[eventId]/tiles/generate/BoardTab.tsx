@@ -47,7 +47,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
     return { settings: s.settings, seed: next, slots: dealBoard({ slots: s.slots, pool, settings: s.settings, shape, grid: data.grid, seed: next }) };
   };
   const { state, set, undo, steps } = useUndo<State>(() =>
-    redeal({ slots: startSlots(data, Math.min(data.room, blanks || 20)), settings: { ...DEFAULT_SETTINGS, ...(data.habits ? { pace: data.habits.pace, much: data.habits.much } : {}), days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? DEFAULT_SETTINGS.team))) } }, seed),
+    redeal({ slots: startSlots(data, Math.min(data.room, blanks || 20)), settings: { ...DEFAULT_SETTINGS, ...(data.habits ? { pace: data.habits.pace, much: data.habits.much } : {}), days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))) } }, seed),
   );
   const [sel, setSel] = useState<number | null>(null);
   useEffect(() => onDirty(steps > 0), [steps, onDirty]);
@@ -123,7 +123,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
             <Seg label="How long it runs" value={settings.days} options={LENGTHS} onChange={(days) => change({ days })} />
           </Field>
         )}
-        <Demands settings={settings} onChange={change} team={data.teamSize == null} />
+        <Demands settings={settings} onChange={change} />
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span className="text-text-muted">{demandText(settings)} {data.habits && habitText(data.habits, settings)}</span>

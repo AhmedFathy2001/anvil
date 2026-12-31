@@ -114,17 +114,44 @@ function AmountBox({ tile, onAmount }: { tile: DealtTile; onAmount: (n: number) 
 }
 
 const PACE_WORDS: Record<Pace, string> = { casual: 'a casual', regular: 'a regular', sweaty: 'a sweaty' };
-const TEAMS = [3, 5, 10, 20, 40];
+const TEAMS = [3, 5, 10, 20, 30];
+
+/** "Players on a team": the usual sizes a tap away, or any number typed. */
+export function TeamField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  // Dealt again only once the number is finished, not on every key.
+  const commit = (raw: string) => {
+    const n = Math.min(MAX_TEAM, Math.max(1, Math.round(Number(raw))));
+    if (raw.trim() && Number.isFinite(n) && n !== value) onChange(n);
+  };
+  return (
+    <Field label="Players on a team">
+      <div className="flex flex-wrap items-center gap-2">
+        <Seg label="Players on a team" value={value} options={TEAMS.map((n) => [n, String(n)] as const)} onChange={onChange} />
+        <Input
+          key={value}
+          type="number"
+          min={1}
+          max={MAX_TEAM}
+          defaultValue={value}
+          aria-label="Players on a team, any number"
+          className="min-h-11 w-20"
+          onBlur={(e) => commit(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            commit(e.currentTarget.value);
+          }}
+        />
+      </div>
+    </Field>
+  );
+}
 
 /** Who it is for (the team's size, how sweaty the clan is), then how hard and how much. */
-export function Demands({ settings, onChange, team = true }: { settings: BoardSettings; onChange: (patch: Partial<BoardSettings>) => void; /** Ask for the team's size. Off once the event knows it. */ team?: boolean }) {
+export function Demands({ settings, onChange }: { settings: BoardSettings; onChange: (patch: Partial<BoardSettings>) => void }) {
   return (
     <>
-      {team && (
-        <Field label="Players on a team">
-          <Seg label="Players on a team" value={settings.team} options={[...new Set([...TEAMS, settings.team])].filter((n) => n <= MAX_TEAM).sort((a, b) => a - b).map((n) => [n, String(n)] as const)} onChange={(n) => onChange({ team: n })} />
-        </Field>
-      )}
+      <TeamField value={settings.team} onChange={(team) => onChange({ team })} />
       <Field label="How sweaty your clan is">
         <Seg<Pace> label="How sweaty your clan is" value={settings.pace} options={PACES.map((p) => [p.key, p.name] as const)} onChange={(pace) => onChange({ pace })} />
       </Field>
