@@ -5,12 +5,14 @@
 
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { eq } from 'drizzle-orm';
 
 import { dropDatabase, loadDb, resetDatabase, useTestDatabase } from './helpers/testDb.ts';
 
 const DB = useTestDatabase('clan-team-signup');
+(globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage ??= AsyncLocalStorage;
 
 let db: Awaited<ReturnType<typeof loadDb>>['db'];
 let pool: Awaited<ReturnType<typeof loadDb>>['pool'];
@@ -72,4 +74,50 @@ test('a guest picks a team, and it is theirs once approved', async () => {
   assert.equal((await signupOf('Drifter'))?.requestedTeamId, team['Rival team']);
   const state = await panel.bingoSignupState(req('Drifter'), E);
   assert.deepEqual(state?.team, { name: 'Rival team', sure: false });
+});
+
+test('a member’s character never carries the guest’s request, and with approval off a guest waits to be placed', async () => {
+  const { submitEventSignup } = await import('../src/lib/eventSignupSubmit.ts');
+  const now = new Date().toISOString();
+  const [home] = await db.query.hosts.findMany({ where: eq(s.hosts.slug, 'host') });
+  const [p] = await db.insert(s.players).values({ displayName: 'Two' }).returning();
+  const [u] = await db.insert(s.users).values({ displayName: 'Two', discordId: 'd-Two', playerId: p.id }).returning();
+  const seats: number[] = [];
+  for (const [rsn, kind, isPrimary] of [['Two Guest', 'guest', 1], ['Two Member', 'member', 0]] as const) {
+    const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn, rsnNormalized: rsn.toLowerCase(), isPrimary, claimedAt: now, verifiedAt: now, verificationMethod: 'plugin' }).returning();
+    seats.push((await db.insert(s.clanMemberships).values({ clanId: home.id, accountId: a.id, kind }).returning())[0].id);
+  }
+  await db.update(s.events).set({ maxAccountsPerPerson: 2, signupsAutoApprove: true }).where(eq(s.events.id, E));
+  const res = await submitEventSignup({ userId: u.id, playerId: p.id }, E, { clanMemberIds: seats, requestedTeamId: team['Rival team'] });
+  assert.equal(res.status < 300, true, await res.clone().text());
+  const rows = await db.query.eventSignups.findMany({ where: eq(s.eventSignups.userId, u.id) });
+  const askedBy = new Map(rows.map((r) => [r.clanMemberId, r.requestedTeamId]));
+  assert.deepEqual(rows.map((r) => r.status), ['approved', 'approved']);
+  assert.deepEqual([askedBy.get(seats[0]), askedBy.get(seats[1])], [team['Rival team'], null]);
+  const on = await db.query.eventParticipants.findMany({ where: eq(s.eventParticipants.eventId, E) });
+  assert.equal(on.find((x) => x.clanMemberId === seats[0])?.teamId ?? null, null, 'not on the side they asked for until staff say so');
+  assert.equal(on.find((x) => x.clanMemberId === seats[1])?.teamId, team['Host team']);
+});
+
+test('the other side’s captain neither sees nor approves guests asking for their team', async () => {
+  await db.update(s.teams).set({ captainUserId: user.Visitor }).where(eq(s.teams.id, team['Rival team']));
+  const { GET, POST } = await import('../src/app/api/team/[teamId]/requests/route.ts');
+  const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external.js');
+  const { workUnitAsyncStorage } = await import('next/dist/server/app-render/work-unit-async-storage.external.js');
+  const { RequestCookiesAdapter } = await import('next/dist/server/web/spec-extension/adapters/request-cookies.js');
+  const { HeadersAdapter } = await import('next/dist/server/web/spec-extension/adapters/headers.js');
+  const { RequestCookies } = await import('next/dist/server/web/spec-extension/cookies.js');
+  const payload = JSON.stringify({ userId: user.Visitor, iat: Date.now(), sessionVersion: 0 });
+  const sig = createHmac('sha256', process.env.ADMIN_SESSION_SECRET || 'dev-admin-secret').update(payload).digest('hex');
+  const headers = new Headers({ cookie: `admin_session=${Buffer.from(payload).toString('base64')}.${sig}`, 'Content-Type': 'application/json' });
+  const store = { type: 'request', phase: 'render', headers: HeadersAdapter.seal(headers), cookies: RequestCookiesAdapter.seal(new RequestCookies(headers)) };
+  const asCaptain = <T,>(fn: () => Promise<T>) => workAsyncStorage.run({ route: '/test' } as never, () => workUnitAsyncStorage.run(store as never, fn));
+  const ctx = { params: Promise.resolve({ teamId: String(team['Rival team']) }) };
+  const asked = (await signupOf('Drifter'))!;
+  const list = await asCaptain(() => GET(new Request('https://example.test/x', { headers }), ctx));
+  assert.deepEqual([list.status, await list.json()], [200, { requests: [] }]);
+  const yes = await asCaptain(() => POST(new Request('https://example.test/x', { method: 'POST', headers, body: JSON.stringify({ signupId: asked.id, action: 'approve' }) }), ctx));
+  assert.equal(yes.status, 403);
+  assert.match((await yes.json()).error, /own staff approve/);
+  assert.equal((await signupOf('Drifter'))?.status, 'pending');
 });

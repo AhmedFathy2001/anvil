@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { findRosterSeat } from '@/lib/roster';
 import { db } from '@/db';
-import { clanRoster, eventSignups, players, users, eventParticipants } from '@/db/schema';
+import { clanRoster, events, eventSignups, players, users, eventParticipants } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { generatePlayerToken } from '@/lib/auth';
 import { requireTeamManager } from '@/lib/teamStaff';
@@ -24,6 +24,13 @@ import { withHostEventRoom } from '@/lib/friendEvents';
  * sign-up pending, so they're still a player the host can place — a captain saying "not for my
  * team" isn't a captain deciding who plays.
  */
+/** Where each clan is a team, who comes in is the host's call alone: a side doesn't sign its own guests. */
+async function hostDecides(eventId: number): Promise<boolean> {
+  // clan-scope: global -- the event of a team the caller was just proved to manage.
+  const event = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { teamFormation: true } });
+  return event?.teamFormation === 'per_clan';
+}
+
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ teamId: string }> },
@@ -34,6 +41,7 @@ export async function GET(
 
   const guard = await requireTeamManager(tId);
   if ('response' in guard) return guard.response;
+  if (await hostDecides(guard.management.eventId)) return NextResponse.json({ requests: [] });
 
   // clan-scope: global -- reached through team membership or a token, not through a clan — that is what lets a visiting clan's people use it.
   const rows = await db
@@ -72,6 +80,9 @@ export async function POST(
   const guard = await requireTeamManager(tId);
   if ('response' in guard) return guard.response;
   const { management } = guard;
+  if (await hostDecides(management.eventId)) {
+    return NextResponse.json({ error: 'The event’s own staff approve sign-ups here.' }, { status: 403 });
+  }
 
   const body = (await request.json().catch(() => null)) as {
     signupId?: unknown;

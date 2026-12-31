@@ -261,10 +261,17 @@ export async function submitEventSignup(session: SignupSession, id: number, body
     }
   }
   // Each clan is a team (events.team_formation 'per_clan'): a member plays for their own clan, whatever
-  // was sent. Anybody else may ask for a team, and approving them is what puts them on it.
-  const primaryAccountId = accountById.get(primaryId)?.accountId ?? null;
+  // was sent, on each of their characters. Anybody else may ask for a team, and staff put them on it.
   const byClan = event.teamFormation === 'per_clan' && !invite;
-  const ownTeamId = byClan && primaryAccountId != null ? await clanTeamForAccount(id, primaryAccountId) : null;
+  const ownTeams = new Map<number, number>();
+  if (byClan) {
+    for (const cid of selectedIds) {
+      const accountId = accountById.get(cid)?.accountId;
+      const own = accountId != null ? await clanTeamForAccount(id, accountId) : null;
+      if (own != null) ownTeams.set(cid, own);
+    }
+  }
+  const ownTeamId = ownTeams.get(primaryId) ?? null;
   const takesRequest = teamChoiceOn || byClan;
   let requestedTeamId: number | null = null;
   if (takesRequest && ownTeamId == null && typeof body?.requestedTeamId === 'number') {
@@ -315,6 +322,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
         const account = accountById.get(cid)!;
         const data = cid === primaryId ? profileJson : '{}';
         const prior = existingByMember.get(cid);
+        const asks = ownTeams.has(cid) ? null : requestedTeamId;
         let row;
         if (prior) {
           [row] = await tx
@@ -322,7 +330,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
             .set({
               profileData: data,
               // Only ever written on a team-choice event; null elsewhere leaves a drafted sign-up alone.
-              ...(takesRequest ? { requestedTeamId } : {}),
+              ...(takesRequest ? { requestedTeamId: asks } : {}),
               updatedAt: now,
               ...((invite && prior.status !== 'approved') || (straightIn && (prior.status === 'pending' || prior.status === 'withdrawn'))
                 ? { status: 'approved' as const }
@@ -340,7 +348,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
               userId: session.userId,
               clanMemberId: cid,
               profileData: data,
-              requestedTeamId,
+              requestedTeamId: asks,
               // The team that invited them already decided; there is nobody left to approve it.
               status: invite || straightIn ? 'approved' : 'pending',
               signedUpAt: now,
@@ -371,8 +379,9 @@ export async function submitEventSignup(session: SignupSession, id: number, body
     event,
     accounts: activeRows.map(({ account }) => ({ seatId: account.id, accountId: account.accountId, rsn: account.rsn })),
     primarySeatId: primaryId,
-    // Straight in answers a team-choice request at once, as approving it would (admin signups PATCH).
-    inviteTeamId: invite ? invite.teamId : straightIn && takesRequest ? requestedTeamId : null,
+    // Straight in answers a team-choice request at once, as approving it would (admin signups PATCH). Not
+    // where each clan is a team: a guest never seats themselves on a clan's side, they wait in the pool.
+    inviteTeamId: invite ? invite.teamId : straightIn && teamChoiceOn && !byClan ? requestedTeamId : null,
     pickTeamId,
     timezone: profile.timezone ?? null,
     now,
@@ -415,7 +424,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
   const primaryRow = rows.find((r) => r.account.id === primaryId)?.row ?? rows[0].row;
   const placedTeam = placedTeamId != null ? await db.query.teams.findFirst({ where: eq(teams.id, placedTeamId) }) : null;
   // Still waiting for a yes on a clan-team board: the side they will be on when they get it.
-  const headingId = placedTeam ? null : (ownTeamId ?? requestedTeamId);
+  const headingId = placedTeam || straightIn ? null : (ownTeamId ?? requestedTeamId);
   const heading = headingId != null ? await db.query.teams.findFirst({ where: eq(teams.id, headingId) }) : null;
   return NextResponse.json({
     headingFor: heading ? { id: heading.id, name: heading.name } : null,

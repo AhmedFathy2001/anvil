@@ -89,7 +89,7 @@ async function teamOf(event: typeof events.$inferSelect, live: (typeof eventSign
   if (event.teamFormation !== 'per_clan') return null;
   const mine = seats.filter((s) => live.some((r) => r.clanMemberId === s.id)).map((s) => s.accountId);
   const sides = await clanSidesFor(event.id, mine);
-  const asked = live.find((r) => r.requestedTeamId != null)?.requestedTeamId;
+  const asked = live.find((r) => r.status === 'pending' && r.requestedTeamId != null)?.requestedTeamId;
   const side = mine.map((id) => sides.own.get(id)).find(Boolean) ?? sides.teams.find((t) => t.id === asked);
   return side ? { name: side.name, sure: false } : null;
 }
