@@ -5,6 +5,7 @@
 import { ladderPoints, levelPoints, type ContentLevel } from '@/lib/contentLevels';
 import { activePlayers } from './board';
 import { amountsOf, deal, paidHours, partsOf, rateOf, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
+import { isOff, type DrawKey } from './draws';
 import type { DealtTile, Pace, PoolTask, TaskKind } from './types';
 
 export interface LadderGroup {
@@ -37,10 +38,8 @@ export interface LadderSettings {
   /** Tiles wanted from each level, level 1 first. */
   perLevel: number[];
   kinds: Record<LadderKind, boolean>;
-  /** Deal player kills too. Off unless the host asks: they are easy to fake. */
-  pvp?: boolean;
-  /** Leave out XP in the skills any fighting trains. Slayer stays. */
-  noCombatXp?: boolean;
+  /** Kinds of tile the host keeps off (./draws). Only player kills when absent. */
+  off?: readonly DrawKey[];
   /** Groups the host asked to leave out. */
   out: string[];
   /** Families the board already covers. */
@@ -213,13 +212,13 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const byGroup = new Map(groups.map((g) => [g.group, g]));
   const total = s.perLevel.reduce((a, x) => a + x, 0);
   // A set scored piece by piece stands in for the same thing as one tile, unless the host left it out.
-  const replaced = new Set(pool.flatMap((t) => (t.replaces && s.kinds[t.kind as LadderKind] && !s.out.includes(t.group) ? t.replaces : [])));
+  const replaced = new Set(pool.flatMap((t) => (t.replaces && !isOff(t, s.off) && s.kinds[t.kind as LadderKind] && !s.out.includes(t.group) ? t.replaces : [])));
   const takenIds = new Set(pool.filter((t) => s.taken.includes(t.family)).map((t) => t.id));
   /** A piece and its set never both: whichever was dealt first stays. */
   const dealt = new Set(locked.flatMap((g) => g.extras.map((t) => t.id)));
   const covered = new Set(locked.flatMap((g) => g.extras.flatMap((t) => t.covers ?? [])));
   const clashes = (t: PoolTask) => covered.has(t.id) || (t.covers ?? []).some((id) => dealt.has(id));
-  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && (!t.pvp || !!s.pvp) && !(t.combatXp && s.noCombatXp) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
+  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && !isOff(t, s.off) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
   // Of tiles that fill each other, one for this list, drawn here so it isn't always the hardest.
   const theOne = new Map<string, string | null>(locked.flatMap((g) => (g.task?.oneOf ? [[g.task.oneOf, null] as const] : [])));

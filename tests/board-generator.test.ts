@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
 import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, leastOf, lineHours, MUCHES, searchTasks, shortFor, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
+import { DRAWS, isOff, type DrawKey } from '../src/lib/boardGen/draws';
 import { dealLadders, dropPay, extraPoints, groupPoints, groupSize, huntHours, levelSplit, pacedPool, partyFor, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { huntSets, SET_ITEMS } from '../src/lib/boardGen/sets';
 import { workOf } from '../src/lib/contentLevels';
@@ -218,8 +219,8 @@ test('kills on players are only dealt when the host turns them on', () => {
   const pk = deal(find('idea:pk'), 5);
   assert.ok(!fits(pk, settings()));
   assert.ok(!fits(pk, settings({ mix: { ...DEFAULT_MIX, wild: 2 } })), 'lots of the Wilderness is not asking for player kills');
-  assert.ok(fits(pk, settings({ pvp: true })));
-  assert.ok(!fits(pk, settings({ pvp: true, mix: { ...DEFAULT_MIX, wild: 0 } })));
+  assert.ok(fits(pk, settings({ off: [] })));
+  assert.ok(!fits(pk, settings({ off: [], mix: { ...DEFAULT_MIX, wild: 0 } })));
 });
 
 test('a swap is as hard, as long, and new to the board', () => {
@@ -630,7 +631,7 @@ test('player kills are dealt only when the host turns them on, and stay short an
   const s = hunt({ days: 30, team: 30, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) });
   const pks = (settings: LadderSettings) => seeds.slice(0, 12).flatMap((seed) => dealLadders({ pool: pacedPool(huntPool, s.pace), settings, seed }).groups.filter((g) => g.task?.pvp));
   assert.equal(pks(s).length, 0);
-  const on = pks({ ...s, pvp: true });
+  const on = pks({ ...s, off: [] });
   assert.ok(on.length > 0);
   const raid = groupPoints({ task: find('kc:theatreOfBlood'), steps: [5, 25], extras: [] } as never, 20);
   assert.ok(groupPoints({ task: find('idea:pk'), steps: [5, 25], extras: [] } as never, 20) <= raid * 1.1);
@@ -654,11 +655,11 @@ test('combat skills can be left out, and the list still fills', () => {
     return groups.flatMap((g) => (g.task?.kind === 'xp' ? [g.task.id] : []));
   });
   assert.ok(skills(s).some((id) => combat.includes(id)));
-  const without = skills({ ...s, noCombatXp: true });
+  const without = skills({ ...s, off: ['pk', 'combat'] });
   assert.ok(without.length > 0 && !without.some((id) => combat.includes(id)));
   const attack = deal(find('xp:attack'), amountsOf(find('xp:attack'))[4]);
   assert.ok(fits(attack, settings({}), true));
-  assert.ok(!fits(attack, settings({ noCombatXp: true }), true));
+  assert.ok(!fits(attack, settings({ off: ['pk', 'combat'] }), true));
 });
 
 test('a harder tile that fills an easier one too is never dealt beside it: a 500 Tombs is also a 400', () => {
@@ -718,4 +719,33 @@ test('the same grind pays the same in one step or five', () => {
     const one = total(steps.slice(-1));
     for (const cut of [steps, steps.slice(-2), steps.slice(-3)]) assert.ok(Math.abs(total(cut) - one) <= 2.5 * cut.length, `${id} in ${cut.length} steps: ${total(cut)} against ${one}`);
   }
+});
+
+test('any one kind can be kept off a hunt or a board, and the list still fills', () => {
+  const s = hunt({ days: 30, team: 30, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300) });
+  for (const d of DRAWS) {
+    const off: DrawKey[] = ['pk', d.key];
+    assert.ok(pool.some((t) => t.star && !t.again && d.is(t)), `${d.key} is something the generator deals`);
+    for (const seed of seeds.slice(0, 3)) {
+      const { groups, short } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: { ...s, off }, seed });
+      // A group's own kill count is kept for reference on one that only holds a drop.
+      const on = groups.flatMap((g) => [...(g.task && g.steps.length ? [g.task] : []), ...g.extras]);
+      assert.deepEqual(on.filter(d.is).map((t) => t.id), [], `hunt without ${d.key}`);
+      assert.ok(short <= (d.key === 'uniques' ? 15 : 3), `hunt without ${d.key}: ${short} short`);
+      const slots = dealBoard({ slots: blanks(25), pool, settings: settings({ off }), shape: 'grid', grid: five, seed });
+      assert.ok(slots.every((x) => x.kind === 'dealt' && !d.is(x.tile.task)), `board without ${d.key}`);
+    }
+  }
+});
+
+test('Last Man Standing, player kills and the log are switches of their own', () => {
+  const keys = (id: string) => DRAWS.filter((d) => d.is(find(id))).map((d) => d.key);
+  assert.deepEqual(['idea:lms', 'idea:pk', 'idea:log', 'idea:ca-elite', 'idea:tob-duo', 'idea:toa-solo'].map(keys), [['lms'], ['wild', 'pk'], ['log'], ['ca'], ['raids', 'party'], ['raids', 'party']]);
+  assert.ok(isOff(find('idea:pk')) && !isOff(find('idea:log')), 'the public page only leaves player kills off');
+});
+
+test('with sets off, a build comes back as single drops', () => {
+  const off: DrawKey[] = ['pk', 'sets'];
+  const s = hunt({ days: 30, team: 30, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300), off });
+  assert.ok(seeds.some((seed) => dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed }).groups.some((g) => g.extras.some((t) => t.kind === 'drop'))));
 });

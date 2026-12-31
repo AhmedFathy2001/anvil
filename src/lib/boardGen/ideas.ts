@@ -241,7 +241,7 @@ const SKILLING: Idea[] = [
 ];
 
 const task = (tier: string, level: ContentLevel, hours: readonly [number, number]): Idea => ({
-  id: `ca-${tier.toLowerCase()}`, mix: 'other', style: 'tasks', name: `${tier} combat tasks`, label: `new ${tier.toLowerCase()} combat tasks`, labelOne: `new ${tier.toLowerCase()} combat task`, family: 'combat tasks', level,
+  id: `ca-${tier.toLowerCase()}`, mix: 'other', style: 'tasks', name: `${tier} combat tasks`, label: `different ${tier.toLowerCase()} combat tasks`, labelOne: `${tier.toLowerCase()} combat task`, family: 'combat tasks', level,
   amountIn: 'required', row: { tileType: 'ca', targetNpcs: [`Any ${tier}`], requiredAmount: 1 }, hours,
 });
 const diary = (tier: string, level: ContentLevel, hours: readonly [number, number]): Idea => ({

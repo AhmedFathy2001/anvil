@@ -13,6 +13,8 @@ import { LEVELS, type ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { cn } from '@/lib/utils';
 import { DEFAULT_DAYS } from './BoardTab';
+import { START_OFF } from '@/lib/boardGen/draws';
+import DrawFold from '@/components/boardGen/DrawFold';
 import { TeamField } from '@/components/boardGen/Board';
 import { btn, btnGold, Facts, Field, LeftOut, LevelGuide, LevelTag, link, Pic, Seg, useUndo } from '@/components/boardGen/parts';
 
@@ -63,7 +65,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
       groups: [],
       difficulty: 'mid',
       pace: data.habits?.pace ?? 'regular',
-      settings: { days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))), steps: 3, perLevel: levelSplit('mid', fresh ? Math.min(data.replace!.tiles, 300) : Math.min(100, data.room)), kinds: { count: true, xp: true, feat: true, drop: true }, out: [] },
+      settings: { days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))), steps: 3, perLevel: levelSplit('mid', fresh ? Math.min(data.replace!.tiles, 300) : Math.min(100, data.room)), kinds: { count: true, xp: true, feat: true, drop: true }, off: START_OFF, out: [] },
     }, seed);
   });
   const [sel, setSel] = useState<string | null>(null);
@@ -210,17 +212,10 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
                 </button>
               );
             })}
-            {settings.kinds.xp && (
-              <button type="button" aria-pressed={!settings.noCombatXp} title="Attack, Strength, Defence, Hitpoints, Ranged and Magic. Slayer and Prayer stay either way" onClick={() => change({ noCombatXp: !settings.noCombatXp })} className={cn('min-h-12 rounded-lg border px-3.5 text-sm transition-colors', !settings.noCombatXp ? 'border-gold/50 bg-gold/10 text-foreground' : 'border-card-border text-text-muted line-through')}>
-                Combat skills
-              </button>
-            )}
-            <button type="button" aria-pressed={!!settings.pvp} title="Easy to fake and hard to prove, so off unless you want them" onClick={() => change({ pvp: !settings.pvp })} className={cn('min-h-12 rounded-lg border px-3.5 text-sm transition-colors', settings.pvp ? 'border-gold/50 bg-gold/10 text-foreground' : 'border-card-border text-text-muted line-through')}>
-              Player kills
-            </button>
           </div>
         </Field>
       </div>
+      <DrawFold off={settings.off ?? START_OFF} onChange={(off) => change({ off })} />
 
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

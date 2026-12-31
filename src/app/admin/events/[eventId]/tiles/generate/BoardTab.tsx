@@ -11,6 +11,8 @@ import type { DealtTile, GeneratorData, PoolTask } from '@/lib/boardGen/types';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { cn } from '@/lib/utils';
 import { BoardFacts, BoardGrid, Demands, demandText, habitText, MixFold, MustHave, Themes, TilePanel } from '@/components/boardGen/Board';
+import { START_OFF } from '@/lib/boardGen/draws';
+import DrawFold from '@/components/boardGen/DrawFold';
 import { btn, btnGold, Field, LeftOut, Pic, Seg, useUndo } from '@/components/boardGen/parts';
 
 interface State {
@@ -47,7 +49,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
     return { settings: s.settings, seed: next, slots: dealBoard({ slots: s.slots, pool, settings: s.settings, shape, grid: data.grid, seed: next }) };
   };
   const { state, set, undo, steps } = useUndo<State>(() =>
-    redeal({ slots: startSlots(data, Math.min(data.room, blanks || 20)), settings: { ...DEFAULT_SETTINGS, ...(data.habits ? { pace: data.habits.pace, much: data.habits.much } : {}), days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))) } }, seed),
+    redeal({ slots: startSlots(data, Math.min(data.room, blanks || 20)), settings: { ...DEFAULT_SETTINGS, off: START_OFF, ...(data.habits ? { pace: data.habits.pace, much: data.habits.much } : {}), days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))) } }, seed),
   );
   const [sel, setSel] = useState<number | null>(null);
   useEffect(() => onDirty(steps > 0), [steps, onDirty]);
@@ -136,9 +138,8 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
           />
         )}
       </div>
-      {settings.mix.slayer > 0 && <Checkbox checked={!settings.noCombatXp} onChange={(on) => change({ noCombatXp: !on })} label="Combat skills" description="XP in Attack, Strength, Defence, Hitpoints, Ranged and Magic. Slayer and Prayer stay either way." />}
-      <Checkbox checked={!!settings.pvp} onChange={(pvp) => change({ pvp })} label="Player kills" description="Easy to fake and hard to prove, so they are only dealt if you want them." />
       <MixFold mix={settings.mix} onChange={(mix) => change({ mix })} />
+      <DrawFold off={settings.off ?? START_OFF} mix onChange={(off) => change({ off })} />
       <MustHave slots={slots} pool={pool} settings={settings} onAdd={mustHave} onReplace={replace} onRemove={(at) => change({}, slots.map((s, i) => (i === at ? { kind: 'empty' } : s)))} />
       <LeftOut items={settings.out.map((f) => ({ key: f, name: data.pool.find((t) => t.family === f)?.groupName ?? f }))} onBack={(f) => change({ out: settings.out.filter((x) => x !== f) })} />
 
