@@ -1352,7 +1352,7 @@ function SignupBanner({
       {ctaLabel && (
         <ClanLink
           href={ctaLabel}
-          className="text-sm font-medium px-4 py-2 rounded-lg border border-gold/30 text-gold bg-gold/10 hover:bg-gold/20 transition-colors shrink-0"
+          className="text-sm font-semibold px-4 py-2 rounded-lg bg-gold text-brown-dark hover:bg-gold-light transition-colors shrink-0"
         >
           {ctaText}
         </ClanLink>
