@@ -105,7 +105,7 @@ test('an unclaimed name just leaves, whatever the clan chose', () => {
 
 // ── The sync summary: a rejoin that reset the rank ────────────────────────────────────────────
 
-test('a member who returned AND changed rank is told once, under Returned, as a re-rank to do', async () => {
+test('a member who returned AND changed rank is told once, under Returned, with no advice', async () => {
   const { returnFields } = await import('../src/lib/rosterSync.ts');
   const returned = [
     { rsn: 'Taurak', memberId: 1 },
@@ -117,7 +117,7 @@ test('a member who returned AND changed rank is told once, under Returned, as a 
   ];
   const { returnedField, rankChanged } = returnFields(returned, ranks);
   assert.equal(returnedField?.name, 'Returned (2)');
-  assert.equal(returnedField?.value, 'Taurak — was deputy owner, back as imp (re-rank them in game)\nPlain');
+  assert.equal(returnedField?.value, 'Taurak — was deputy owner, back as imp\nPlain');
   assert.deepEqual(rankChanged.map((c) => c.rsn), ['Promoted'], 'and left out of Rank changed');
 });
 
