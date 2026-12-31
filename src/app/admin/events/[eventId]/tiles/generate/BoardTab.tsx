@@ -136,6 +136,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
           />
         )}
       </div>
+      <Checkbox checked={!!settings.pvp} onChange={(pvp) => change({ pvp })} label="Player kills" description="Easy to fake and hard to prove, so they are only dealt if you want them." />
       <MixFold mix={settings.mix} onChange={(mix) => change({ mix })} />
       <MustHave slots={slots} pool={pool} settings={settings} onAdd={mustHave} onReplace={replace} onRemove={(at) => change({}, slots.map((s, i) => (i === at ? { kind: 'empty' } : s)))} />
       <LeftOut items={settings.out.map((f) => ({ key: f, name: data.pool.find((t) => t.family === f)?.groupName ?? f }))} onBack={(f) => change({ out: settings.out.filter((x) => x !== f) })} />

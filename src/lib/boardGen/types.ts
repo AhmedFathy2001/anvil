@@ -82,6 +82,8 @@ export interface PoolTask {
   track: 'hiscores' | 'plugin' | 'screenshot';
   /** Good enough for a bingo square. The rest only fill long lists and searches. */
   star: boolean;
+  /** The plain clear or kill count over again (ideas.ts): never dealt, only found by searching. */
+  again?: boolean;
   row: TileCsvRow;
 }
 

@@ -201,8 +201,10 @@ function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
       out.push({ ...base, id: `kc:${b.key}`, kind: 'feat', label: ONCE[b.key], row: { ...stat, statGoal: 1, category: tags } });
       continue;
     }
-    const noun = CHESTS[b.key] ? 'chest' : RUNS.has(b.key) ? 'clear' : 'kill';
-    out.push({ ...base, id: `kc:${b.key}`, kind: 'count', label: `${name} ${noun}s`, labelOne: `${name} ${noun}`, row: { ...stat, category: tags } });
+    const noun = b.key === 'doomOfMokhaiotl' ? 'delve' : CHESTS[b.key] ? 'chest' : RUNS.has(b.key) ? 'clear' : 'kill';
+    // Doom's kill count is delves, not runs: one for delve 8 and one for every delve past it.
+    const deep = b.key === 'doomOfMokhaiotl' ? ' (level 8 or deeper)' : '';
+    out.push({ ...base, id: `kc:${b.key}`, kind: 'count', label: `${name} ${noun}s${deep}`, labelOne: `${name} ${noun}${deep}`, row: { ...stat, category: tags } });
   }
 
   for (const s of SKILLS) {
@@ -354,7 +356,7 @@ function ideaTasks(base: readonly PoolTask[], sourceOf: ReturnType<typeof quicke
     out.push({
       id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', mix: d.mix, ...(d.also ? { also: d.also } : {}), style: d.style, group: d.family.startsWith('from:') ? d.family : `idea:${d.id}`, groupName: d.name, family: d.family,
       level: d.level, skill: skillPoints({ id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', style: d.style, level: d.level }), hours: average, strong: Math.min(strong, average), casual: casualTime(average, slow ?? average * factor), icon: d.iconItem ? itemIconUrl(d.iconItem) : (deriveTileIcon(picture) ?? byId.get(d.like?.ids[0] ?? '')?.icon ?? null), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
-      label: d.label, track: d.amountIn === 'stat' || d.amountIn === 'parts' ? 'hiscores' : 'plugin', star: !d.hidden,
+      label: d.label, track: d.amountIn === 'stat' || d.amountIn === 'parts' ? 'hiscores' : 'plugin', star: !d.hidden && !d.again, ...(d.again ? { again: true } : {}),
       ...(d.labelOne ? { labelOne: d.labelOne } : {}), ...(d.amountIn ? { amountIn: d.amountIn } : {}), ...(d.pvp ? { pvp: true } : {}), ...(d.crew ? { crew: d.crew } : {}),
       row: { ...rows[i], category: d.name, ...(told ? { effortConfig: { expectedHours: Math.max(0.1, Math.round(average * 10) / 10) } } : {}) },
     });
@@ -366,10 +368,19 @@ function ideaTasks(base: readonly PoolTask[], sourceOf: ReturnType<typeof quicke
 export const coveredBy = (pool: readonly PoolTask[], self: { id: string } | null, ids: ReadonlySet<number | null | undefined>): string[] =>
   pool.filter((t) => t.kind === 'drop' && t.id !== self?.id && t.row.items?.length && t.row.items.every((it) => ids.has(it.id))).map((t) => t.id);
 
+/**
+ * Nex is done in masses, and everybody there gets the kill: 40 seconds or so each, and the wait for the
+ * next one. Hours a kill for a sweaty, an ordinary and a casual clan, over the small-team rate.
+ */
+const NEX_KEY = 'nex';
+const NEX_MASS = { strong: 1 / 60, hours: 1 / 40, casual: 1 / 28 };
+/** The most of one event team in a mass, as a big Chambers. */
+const NEX_PARTY = 30;
+
 /** An event team's biggest Chambers. The raid itself takes 100. */
 const COX_PARTY = 30;
 const PARTY_OF: Record<string, number> = {
-  chambersOfXeric: COX_PARTY, chambersOfXericChallengeMode: COX_PARTY, theatreOfBlood: RAID_PARTY_MAX.tob, theatreOfBloodHardMode: RAID_PARTY_MAX.tob,
+  chambersOfXeric: COX_PARTY, chambersOfXericChallengeMode: COX_PARTY, [NEX_KEY]: NEX_PARTY, theatreOfBlood: RAID_PARTY_MAX.tob, theatreOfBloodHardMode: RAID_PARTY_MAX.tob,
   tombsOfAmascut: RAID_PARTY_MAX.toa, tombsOfAmascutExpertMode: RAID_PARTY_MAX.toa, fracturedArchive: RAID_PARTY_MAX.tfa,
 };
 /** The most players whose clears one run of this raid tile counts: the smallest of the raids it takes. */
@@ -425,11 +436,13 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
       row: d.id === 'feat:awakened-set' ? { ...d.row, effortConfig: { expectedHours: Math.round(hours * 10) / 10 } } : d.row,
     });
   });
+  const nex = out.find((t) => t.id === `kc:${NEX_KEY}`);
+  if (nex) Object.assign(nex, NEX_MASS);
   const all = [...out, ...ideaTasks(out, sourceOf, opts)];
   // A build keeps every tile that asks for nothing but its pieces off the same board.
   const builds = new Set(IDEAS.filter((d) => d.build).map((d) => `idea:${d.id}`));
   return all.map((x) => {
-    const party = x.mix === 'raids' && x.kind === 'count' ? partyOf(x.row) : null;
+    const party = (x.mix === 'raids' || x.id === `kc:${NEX_KEY}`) && x.kind === 'count' ? partyOf(x.row) : null;
     const t = party ? { ...x, party } : x;
     return builds.has(t.id) ? { ...t, covers: coveredBy(all, t, new Set(t.row.items!.map((i) => i.id))) } : t;
   });

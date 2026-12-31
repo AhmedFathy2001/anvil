@@ -140,6 +140,8 @@ const SKILL: Record<string, number> = {
   'idea:colo-fast': 15,
   'idea:inferno-fast': 30,
   'idea:doom-12': 25,
+  // Two players doing five players' jobs, where one mistake ends the run: up with the awakened bosses.
+  'idea:tob-duo': 45,
   'feat:duke sucellus (awakened)': 30,
   'feat:vardorvis (awakened)': 40,
   'feat:whisperer (awakened)': 45,
@@ -182,7 +184,15 @@ export const roundPoints = (x: number) => (x < 10 ? Math.round(x) : Math.round(x
  * What an hour of XP pays next to an hour of easy bossing. Anyone can train, so the level says Easy, but
  * there is no drop to hope for on the way: every hour is spent on the tile alone.
  */
-export const XP_RATE = 1.6;
+export const XP_RATE = 1.15;
+
+/**
+ * Kills and XP climb closer to the clock than a drop does: 2,000 Rex is 27 hours somebody sat through,
+ * while a drop can come on the first kill. The easy levels pay more here too, or a month of them is worth
+ * less than one hard raid.
+ */
+const GRIND_CLIMB = 0.85;
+const GRIND: Record<ContentLevel, number> = { 1: 1.3, 2: 1.4, 3: 1.45, 4: 1.6, 5: 2, 6: 2 };
 
 /** What finishing all of a set or a combo adds, as a share of its pieces. */
 export const ALL_BONUS = 0.25;
@@ -196,4 +206,23 @@ export const ALL_BONUS = 0.25;
 export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0, parts = 1, rate = 1): number {
   const info = LEVELS[level - 1];
   return Math.max(opener ? info.minPoints : 1, roundPoints(parts * workOf(hours / parts) * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * info.multiplier * rate + (opener ? skill : 0)));
+}
+
+/**
+ * Points for the steps of a ladder of kills or XP, from the hours each takes in all (15 min, 2 h, 9 h).
+ * Together they pay what the last one would alone, so cutting the same grind into more steps never makes it
+ * worth more. Where learning the fight would make the first step pay over the next, they share.
+ */
+export function ladderPoints(hours: readonly number[], level: ContentLevel, skill = 0, parts = 1, rate = 1): number[] {
+  const worth = (h: number) => parts * (Math.max(0, h) / parts) ** GRIND_CLIMB * (parts > 1 ? 1 + ALL_BONUS : 1) * 5 * GRIND[level] * rate;
+  const runs: { sum: number; n: number }[] = [];
+  hours.forEach((h, i) => {
+    runs.push({ sum: i ? worth(h) - worth(hours[i - 1]) : Math.max(LEVELS[level - 1].minPoints, worth(h) + skill), n: 1 });
+    while (runs.length > 1 && runs[runs.length - 1].sum / runs[runs.length - 1].n < runs[runs.length - 2].sum / runs[runs.length - 2].n) {
+      const last = runs.pop()!;
+      runs[runs.length - 1].sum += last.sum;
+      runs[runs.length - 1].n += last.n;
+    }
+  });
+  return runs.flatMap((r) => Array.from({ length: r.n }, () => Math.max(1, roundPoints(r.sum / r.n))));
 }
