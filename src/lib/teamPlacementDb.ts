@@ -225,7 +225,8 @@ export interface SeatingEvent extends PlacementEvent {
  *   2. the board's Team placement (auto / pick / solo). The primary account is placed first, so it
  *      decides the team (a solo team is named after it); their other accounts join that same team,
  *      as "all on the same team" has always meant for multi-account entries.
- *      Where each clan is a team, the primary's clan decides it the same way.
+ *      Where each clan is a team, each character goes to its own clan's, and one in none of them waits
+ *      in the pool for staff, whoever its owner's other characters play for.
  *   3. the draft pool, as every sign-up landed before placement existed.
  *
  * Nobody already on a team is moved, with one exception: on a players-pick board, before it starts,
@@ -309,7 +310,7 @@ export async function seatSignupAccounts(input: {
       } else {
         teamId = existing.teamId;
       }
-    } else if (personTeamId != null && placement !== 'pick') {
+    } else if (personTeamId != null && placement !== 'pick' && !byClan) {
       // A second account of somebody already placed: same team, no fresh balancing.
       if (existing) {
         await db.update(eventParticipants).set({ teamId: personTeamId }).where(eq(eventParticipants.id, existing.id));

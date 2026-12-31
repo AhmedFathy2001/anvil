@@ -99,6 +99,28 @@ test('a member’s character never carries the guest’s request, and with appro
   assert.equal(on.find((x) => x.clanMemberId === seats[1])?.teamId, team['Host team']);
 });
 
+test('with approval off, each character goes to its own clan’s team, first time and when sent again', async () => {
+  const { submitEventSignup } = await import('../src/lib/eventSignupSubmit.ts');
+  const now = new Date().toISOString();
+  const [home] = await db.query.hosts.findMany({ where: eq(s.hosts.slug, 'host') });
+  const [away] = await db.query.hosts.findMany({ where: eq(s.hosts.slug, 'rival') });
+  const [p] = await db.insert(s.players).values({ displayName: 'Split' }).returning();
+  const [u] = await db.insert(s.users).values({ displayName: 'Split', discordId: 'd-Split', playerId: p.id }).returning();
+  const seats: number[] = [];
+  for (const [rsn, clans, isPrimary] of [['Split Home', [[home.id, 'member']], 1], ['Split Away', [[home.id, 'guest'], [away.id, 'member']], 0], ['Split Guest', [[home.id, 'guest']], 0]] as const) {
+    const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn, rsnNormalized: rsn.toLowerCase(), isPrimary, claimedAt: now, verifiedAt: now, verificationMethod: 'plugin' }).returning();
+    const rows = await db.insert(s.clanMemberships).values(clans.map(([clanId, kind]) => ({ clanId, accountId: a.id, kind }))).returning();
+    seats.push(rows[0].id);
+  }
+  await db.update(s.events).set({ maxAccountsPerPerson: 3 }).where(eq(s.events.id, E));
+  for (let i = 0; i < 2; i++) {
+    const res = await submitEventSignup({ userId: u.id, playerId: p.id }, E, { clanMemberIds: seats });
+    assert.ok(res.status < 300, await res.clone().text());
+    const on = await db.query.eventParticipants.findMany({ where: eq(s.eventParticipants.eventId, E) });
+    assert.deepEqual(seats.map((id) => on.find((x) => x.clanMemberId === id)?.teamId ?? null), [team['Host team'], team['Rival team'], null]);
+  }
+});
+
 test('the other side’s captain neither sees nor approves guests asking for their team', async () => {
   await db.update(s.teams).set({ captainUserId: user.Visitor }).where(eq(s.teams.id, team['Rival team']));
   const { GET, POST } = await import('../src/app/api/team/[teamId]/requests/route.ts');
