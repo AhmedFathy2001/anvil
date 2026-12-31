@@ -1238,6 +1238,17 @@ export interface MemberSyncResult {
   noDiscord: number;
 }
 
+/**
+ * Off the team, but Discord wouldn't take the role: 'removed' with a role still named on the row. Nothing
+ * hands a 'removed' row a role or an invite; the re-check cron keeps trying to take this one back.
+ */
+async function parkStillHolding(rowId: number, roleId: string): Promise<void> {
+  await db
+    .update(eventDiscordMembers)
+    .set({ status: 'removed', grantedRoleId: roleId, lastCheckedAt: new Date().toISOString(), lastError: 'Discord did not take the old team role off. Trying again.' })
+    .where(eq(eventDiscordMembers.id, rowId));
+}
+
 /** Try to settle one member row: role if already in, auto-join if granted. Returns the new status. */
 async function settleMember(
   ctx: ServerCtx,
@@ -1336,11 +1347,10 @@ export async function syncEventServerMembers(eventId: number): Promise<MemberSyn
     // Moved team: swap the role if they're already in.
     if (row.teamId !== player.teamId) {
       const oldRole = row.teamId != null ? roleByTeam.get(row.teamId) : undefined;
-      // A role we gave is theirs until taken back, whatever the last check made of them.
-      const off = row.grantedRoleId ?? (row.status === 'joined' ? oldRole : undefined);
-      if (off && off !== roleId && !(await removeRole(ctx, row.discordId, off)) && (row.grantedRoleId || ctx.kept?.has(off))) {
-        // A borrowed role never goes by itself: stay on the old team's record until it is off.
-        await db.update(eventDiscordMembers).set({ lastError: 'Discord did not take the old team role off.' }).where(eq(eventDiscordMembers.id, row.id));
+      // Whatever the last check made of them, they may still hold it.
+      const off = row.grantedRoleId ?? oldRole;
+      if (off && off !== roleId && !(await removeRole(ctx, row.discordId, off))) {
+        await parkStillHolding(row.id, off);
         result.pending++;
         continue;
       }
@@ -1387,11 +1397,14 @@ export async function syncEventServerMembers(eventId: number): Promise<MemberSyn
       .select()
       .from(eventDiscordMembers)
       .where(and(eq(eventDiscordMembers.eventId, eventId), eq(eventDiscordMembers.guildId, ctx.guildId)))
-  ).filter((r) => !active.has(r.discordId) && r.status !== 'removed');
+  ).filter((r) => !active.has(r.discordId) && (r.status !== 'removed' || r.grantedRoleId));
   for (const row of stale) {
     const oldRole = row.teamId != null ? roleByTeam.get(row.teamId) : undefined;
-    const off = row.grantedRoleId ?? (row.status === 'joined' ? oldRole : undefined);
-    if (off && !(await removeRole(ctx, row.discordId, off)) && (row.grantedRoleId || ctx.kept?.has(off))) continue; // Next pass.
+    const off = row.grantedRoleId ?? oldRole;
+    if (off && !(await removeRole(ctx, row.discordId, off))) {
+      await parkStillHolding(row.id, off);
+      continue;
+    }
     await db
       .update(eventDiscordMembers)
       .set({ status: 'removed', grantedRoleId: null, lastCheckedAt: new Date().toISOString(), lastError: null })
@@ -1418,6 +1431,13 @@ export function syncEventServerMembersFireAndForget(eventId: number): void {
  * that recently opened an invite are checked every minute; the rest every 15. Recent rows only.
  */
 export async function recheckPendingEventServerMembers(now: Date = new Date()): Promise<number> {
+  const holding = await db
+    .select({ eventId: eventDiscordMembers.eventId, lastCheckedAt: eventDiscordMembers.lastCheckedAt })
+    .from(eventDiscordMembers)
+    .where(and(eq(eventDiscordMembers.status, 'removed'), isNotNull(eventDiscordMembers.grantedRoleId)));
+  const again = new Set(holding.filter((r) => dueForRecheck(r.lastCheckedAt, now, RECHECK_IDLE_MS)).map((r) => r.eventId));
+  for (const eventId of again) await syncEventServerMembers(eventId);
+
   const since = new Date(now.getTime() - 45 * 24 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
   const pending = await db
     .select()

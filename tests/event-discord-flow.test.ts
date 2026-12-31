@@ -620,8 +620,11 @@ test('an event uses what its server already has, and never deletes or renames it
   refuses = /^DELETE .*members\/u-new\/roles/;
   await E.syncEventServerMembers(ev.id);
   refuses = null;
-  await E.syncEventServerMembers(ev.id);
-  assert.ok(!held.has('u-new:old-lfl'), 'taken back');
+  calls.length = 0;
+  await E.recheckPendingEventServerMembers();
+  assert.ok(!calls.some((c) => c.method === 'PUT' && c.path.includes('/u-new/')), 'never handed back while waiting');
+  await E.recheckPendingEventServerMembers(new Date(Date.now() + 20 * 60_000));
+  assert.ok(!held.has('u-new:old-lfl'), 'the sweep takes it back');
   await db.update(s.eventParticipants).set({ teamId: lfl.id }).where(seatOf);
   await E.syncEventServerMembers(ev.id);
   assert.ok(held.has('u-new:old-lfl'));
