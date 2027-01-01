@@ -1,6 +1,6 @@
 {
   "source": "https://oldschool.runescape.wiki/w/Special:Bucket/infobox_monster",
-  "generatedAt": "2026-12-19",
+  "generatedAt": "2027-01-01",
   "note": "Slayer task groups and their monsters. Names are in-game names (wiki disambiguation stripped), which is what a kill tile matches against. Rebuild with `npm run data:slayer`.",
   "categoryCount": 121,
   "monsterCount": 654,
@@ -1759,14 +1759,14 @@
       "label": "Green Dragons",
       "monsters": [
         {
+          "name": "Elvarg",
+          "slayerLevel": null,
+          "combatLevel": 83
+        },
+        {
           "name": "Green dragon",
           "slayerLevel": null,
           "combatLevel": 88
-        },
-        {
-          "name": "Elvarg",
-          "slayerLevel": null,
-          "combatLevel": 214
         }
       ]
     },
