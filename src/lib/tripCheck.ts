@@ -59,6 +59,8 @@ export interface TripCheck {
   rows: TripRow[];
   /** "5 switch slots packed, 19 free for supplies". */
   info: string[];
+  /** The detail behind `info`, folded on the card. */
+  more?: string[];
   /** What couldn't be checked, and why. */
   unknown: string[];
   /** Every bank id the failing rows name: "Show missing in bank". */

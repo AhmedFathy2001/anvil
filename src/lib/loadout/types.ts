@@ -300,6 +300,8 @@ export interface BossProfile {
   /** The wiki pages the facts came from. */
   sources: string[];
   modes?: ProfileMode[];
+  /** What still comes along when the player lives off the supplies found inside (the card's "Few supplies"). */
+  raidSupplies?: SupplyLine[];
   /** Fought in a team: the sizes offered, and how it scales. */
   team?: { default: number; sizes: readonly number[]; scale: TeamScale };
   roles?: ProfileRole[];
@@ -388,6 +390,8 @@ export interface LoadoutConstraints {
 }
 
 export interface PlayerInput {
+  /** Only the profile's `raidSupplies` packed: the other slots go to gear, or stay free for what the raid gives. */
+  fewSupplies?: boolean;
   levels: PlayerLevels;
   /** Unlocked prayer keys ('rigour', 'augury'); unset: any the Prayer level allows. */
   prayers?: string[];

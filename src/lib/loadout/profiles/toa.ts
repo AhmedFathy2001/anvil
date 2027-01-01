@@ -57,6 +57,13 @@ export const TOA: BossProfile = {
   ],
   rules: [],
   thralls: true,
+  // A practised player's bag on a high raid level: one of each, the rest from the raid's own supplies.
+  raidSupplies: [
+    { kind: 'combat', count: 1 },
+    { kind: 'antipoison', count: 1 },
+    { kind: 'brew', count: 1 },
+    { kind: 'restore', count: 1 },
+  ],
   specs: [
     { weapons: ['^bandos godsword', '^elder maul', '^dragon warhammer', '^bone dagger'], why: 'spec: a drain on Ba-Ba, Zebak and the obelisk', missing: 'No Bandos godsword, Elder maul, Dragon warhammer or Bone dagger: no drain on the obelisk' },
     { weapons: ['^dragon dagger', '^abyssal dagger'], phase: 'p2-core', why: 'spec on the Wardens’ core: two hits, both your max', missing: 'No Dragon dagger for the core' },

@@ -37,7 +37,7 @@ import { BLIGHTED, SUPPLY_FORMS, SUPPLY_LABEL, pickSupplies } from './supplies';
 import { CHEAP, gp, KEPT, lossOf } from './risk';
 import { forTeam, rolesFor, teamOf, teamScaled, variantOf } from './team';
 import { hornHits, iceSlows, wayCost, type FightWay } from './ways';
-import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
+import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type PresetPlan, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
 
 export interface EngineInput {
   profile: BossProfile;
@@ -463,7 +463,9 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
   // A switch for bosses this route or role doesn't meet is no switch at all.
   const met = new Set(fight.phases.map((p) => p.key));
   const profile: BossProfile = { ...fight, ...(fight.jobs ? { jobs: fight.jobs.filter((j) => (!j.role || (j.role === player.mode?.role && !!team && rolesFor(input.profile, team, variant?.key).some((r) => r.key === j.role))) && (!j.phases || j.phases.some((k) => met.has(k)))) } : {}) };
-  const plan = profile.presets[preset];
+  const own = profile.presets[preset];
+  const few = player.fewSupplies && preset !== 'learner' && !player.constraints?.ownSupplies ? profile.raidSupplies : undefined;
+  const plan: PresetPlan = few ? { ...own, switchBudget: INV - few.reduce((n, l) => n + l.count, 0) - (profile.thralls ? 2 : 0), supplies: [...few, { kind: 'brew', count: INV, reserve: true }] } : own;
   const lv = player.levels;
   const unmet: Unmet[] = [];
   const warnings: string[] = [];
@@ -1080,7 +1082,7 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
     };
     // One piece at a time, whichever switch it does the most for.
     // Slots the plan's supplies leave over cost nothing: any real gain fills them.
-    const spare = plan.slotWorth && !player.constraints?.ownSupplies ? INV - plan.supplies.reduce((n, l) => n + l.count, 0) - (profile.thralls || profile.cast ? 2 : 0) : 0;
+    const spare = plan.slotWorth && !player.constraints?.ownSupplies ? INV - plan.supplies.reduce((n, l) => n + (few && l.reserve ? 0 : l.count), 0) - (profile.thralls || profile.cast ? 2 : 0) : 0;
     while (piecesLeft > 0) {
       const from = packed.length + specs.length < spare ? Math.min(FREE_SLOT_WORTH, plan.slotWorth!) : (plan.slotWorth ?? 0.05);
       let best: { o: (typeof fits)[number]; add: { slot: Slot; id: number }[]; gain: number; cur: number; why?: string } | null = null;

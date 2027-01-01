@@ -81,6 +81,8 @@ export interface TripPanelData {
   cannon?: { on: boolean } | null;
   /** "Low risk", in the Wilderness: only what a death leaves you is worth much. */
   risk?: { on: boolean } | null;
+  /** "Few supplies", in a raid that gives its own: a few potions, the rest gear. */
+  few?: { on: boolean } | null;
   /** The loadout engine's plan (lib/tripLoadout), for a trip with a boss profile: the chooser. */
   plan?: { preset: string; presets: readonly { key: string; label: string }[]; blurb: string } | null;
   /** The setup laid out as the game does (lib/tripLayout): drawn instead of a row per item. */
@@ -122,6 +124,13 @@ const W = CARD_W;
 const PICK_KEY = 'trip-pick';
 const RAID_KEY = 'trip-raid';
 const OK_KEY = 'trip-ok';
+const MORE_KEY = 'trip-more';
+/** "Why this setup ›": the detail behind a raid's line a weapon. */
+function moreFold(c: TripCheck): Node | null {
+  if (!c.more?.length) return null;
+  const head = (mark: string, tip: string) => small(`Why this setup  ${mark}`, GOLD, { on: { a: 'flip', key: MORE_KEY }, tip });
+  return { t: 'toggle', key: MORE_KEY, off: head('›', 'Attack styles, switches, specs and what is missing'), lit: col([head('▾', 'Fold'), ...c.more.map((s) => small(s, FAINT, { wrap: W }))], { gap: 4 }) };
+}
 const LIST_KEY = 'trip-list';
 
 const regionArgs = (d: TripPanelData, extra: Record<string, string> = {}): Record<string, string> => ({ ...(d.region ? { region: d.region } : {}), ...extra });
@@ -287,7 +296,7 @@ function checkCard(d: TripPanelData, c: TripCheck): Node {
     : null;
   const unknown = c.unknown.length ? small(`Not checked: ${c.unknown.join(', ')}. The newest plugin reads them; a rune pouch only counts when it is in your inventory.`, FAINT, { wrap: W }) : null;
   return section(
-    [top, source, ...bad.map((r) => failRow(r, !!d.bankFilter)), showAll, showSetup, okFold, ...c.info.map((s) => small(s, SOFT, { wrap: W })), unknown],
+    [top, source, ...bad.map((r) => failRow(r, !!d.bankFilter)), showAll, showSetup, okFold, ...c.info.map((s) => small(s, SOFT, { wrap: W })), moreFold(c), unknown],
     { gap: 6, edge: bad.length ? CORAL : GREEN },
   );
 }
@@ -483,6 +492,7 @@ function layoutCard(d: TripPanelData, c: TripCheck, l: TripLayout): Node {
       footLine(d, l),
       ...otherLines,
       ...c.info.map((s) => small(s, FAINT, { wrap: W })),
+      moreFold(c),
       unknown,
     ],
     { gap: GAP, edge: top.edge },
@@ -617,6 +627,7 @@ function fightLines(d: TripPanelData): Node[] {
   if (d.roles) pick(d.roles, 'ro', d.roles.label === 'Your role' ? 'What you do in the team: your setup follows it' : 'Kite it, hold it still or stand and fight: the setup and the food change with it');
   if (d.cannon) out.push(row(small('Bring the cannon', FAINT), undefined, small(d.cannon.on ? 'On' : 'Off', d.cannon.on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ cn: d.cannon.on ? '0' : '1' }), tip: d.cannon.on ? 'On: a cannon works here and speeds it up. Click to leave it in the bank' : 'Off: click to bring it when it speeds up the kills' }));
   if (d.risk) out.push(row(small('Low risk', FAINT), undefined, small(d.risk.on ? 'On' : 'Off', d.risk.on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ lr: d.risk.on ? '0' : '1' }), tip: d.risk.on ? 'On: only the items a death leaves you are valuable. Click for the fastest gear, whatever it risks' : 'Off: the fastest gear, whatever a death costs. Click to keep the rest cheap' }));
+  if (d.few) out.push(row(small('Few supplies', FAINT), undefined, small(d.few.on ? 'On' : 'Off', d.few.on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ fs: d.few.on ? '0' : '1' }), tip: d.few.on ? 'On: a few potions, more gear, and you live off the raid’s own supplies. Click to bring a full bag' : 'Off: brews and restores for the whole raid. Click to bring a few and more gear instead' }));
   if (d.task) {
     const on = d.task.on;
     out.push(row(small('On a Slayer task', FAINT), undefined, small(on ? 'On' : 'Off', on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ tk: on ? '0' : '1' }), tip: on ? 'On: your Slayer helm’s boost counts. Click if you are not on a task' : 'Off: the Slayer helm gives no boost. Click if it is your task' }));

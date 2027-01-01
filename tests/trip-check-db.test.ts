@@ -407,7 +407,7 @@ test('version, place and cannon: picked on the card, remembered, and the cannon 
   await tripAct(req(), 'trip-fight', { content }, { vr: sel, sp: 'Stronghold Slayer Cave' });
   assert.equal((await fightPickFor(me.accountId, content)).spot, 'Stronghold Slayer Cave');
   await tripAct(req(), 'trip-fight', { content }, { vr: 'Hellhound#Level 136', sp: 'Stronghold Slayer Cave' });
-  assert.deepEqual(await fightPickFor(me.accountId, content), { onTask: null, variant: 'Hellhound#Level 136', spot: null, cannon: false, team: null, role: null, lowRisk: null });
+  assert.deepEqual(await fightPickFor(me.accountId, content), { onTask: null, variant: 'Hellhound#Level 136', spot: null, cannon: false, team: null, role: null, lowRisk: null, fewSupplies: null });
   await tripAct(req(), 'trip-fight', { content }, { sp: 'Nowhere' });
   assert.equal((await fightPickFor(me.accountId, content)).spot, null, 'a place it isn’t found is ignored');
   // A raid's team and role, and low risk in the Wilderness.
