@@ -146,6 +146,7 @@ test('the other side’s captain neither sees nor approves guests asking for the
 
 test('somebody in one of the clans can sign up with a character that isn’t, as a guest of this event alone', async () => {
   const { submitEventSignup } = await import('../src/lib/eventSignupSubmit.ts');
+  const { withdrawEventSignup } = await import('../src/lib/eventSignupSubmit.ts');
   const { otherCharactersFor, signupSeatsFor } = await import('../src/lib/eventSeats.ts');
   const [host, rival] = [(await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'host') }))!.id, (await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'rival') }))!.id];
   const [away] = await db.insert(s.hosts).values({ slug: 'away', name: 'Away', status: 'active' }).returning();
@@ -196,6 +197,14 @@ test('somebody in one of the clans can sign up with a character that isn’t, as
   // Turned down with one character: another is not a way round it.
   await db.update(s.eventSignups).set({ status: 'rejected' }).where(eq(s.eventSignups.id, row.id));
   assert.equal((await submitEventSignup(me, E, { clanMemberIds: [-acc['Many Alt']] })).status, 403);
+
+  await withdrawEventSignup(me, E);
+  assert.equal((await signupOf('Many'))!.status, 'rejected', 'withdrawing doesn’t wipe the host’s no');
+  await db.update(s.events).set({ signupsAutoApprove: true }).where(eq(s.events.id, E));
+  assert.equal((await submitEventSignup(me, E, { clanMemberIds: [seats[0].id] })).status, 200);
+  const both = await db.select().from(s.eventSignups).where(eq(s.eventSignups.userId, u.id));
+  assert.deepEqual(both.map((x) => x.status).sort(), ['pending', 'rejected'], 'their clan character may ask again, and the host still decides');
+  await db.update(s.events).set({ signupsAutoApprove: false }).where(eq(s.events.id, E));
 
   // Staff closed its place in the event, or ended its seat in the clan: not offered.
   await db.update(s.clanMemberships).set({ leftAt: now }).where(eq(s.clanMemberships.id, seatRow.id));

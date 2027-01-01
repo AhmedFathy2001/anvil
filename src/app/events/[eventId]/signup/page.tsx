@@ -144,7 +144,9 @@ export default async function EventSignupPage({
   const allSignups = await db.query.eventSignups.findMany({
     where: and(eq(eventSignups.eventId, id), eq(eventSignups.userId, session.userId)),
   });
-  const activeSignups = allSignups.filter((s) => s.status !== 'withdrawn');
+  // One turned down stays on record beside a later one with another character: the later one is theirs now.
+  const standing = allSignups.filter((s) => s.status !== 'withdrawn');
+  const activeSignups = standing.some((s) => s.status !== 'rejected') ? standing.filter((s) => s.status !== 'rejected') : standing;
   const signup =
     activeSignups.find((s) => s.profileData && s.profileData !== '{}') ??
     activeSignups[0] ??

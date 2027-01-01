@@ -4,6 +4,7 @@ import { characterState, mayJoinWith } from '@/lib/characterState';
 import { isEventOver } from '@/lib/eventLock';
 import { accountCap } from '@/lib/accountCap';
 import { db } from '@/db';
+import { invitedToEvent } from '@/lib/eventAccess';
 import { entryOf } from '@/lib/eventVisibility';
 import { eventSignups, events, signupFees, teamInvites, teams } from '@/db/schema';
 import { seatPicks, signupSeatsFor } from '@/lib/eventSeats';
@@ -28,6 +29,8 @@ import { friendsHostOfEvent, friendsJoinCheck, withHostEventRoom } from '@/lib/f
 // the plugin panel (lib/pluginUi/eventSignupUi). The caller has already proved WHO (a site session or
 // a plugin token) and WHICH board (the clan its address names, not a practice board); everything from
 // the picked accounts onwards is here, so the two doors cannot drift apart on a rule.
+
+const TURNED_DOWN = 'The host turned down your sign-up. Ask them before signing up with another character.';
 
 export type SignupBody = {
   clanMemberId?: number;      // legacy single-account form (still accepted)
@@ -77,7 +80,9 @@ export async function submitEventSignup(session: SignupSession, id: number, body
   });
   // Editing (any active row present) gets the payment-deadline grace; a first sign-up or a re-join
   // after full withdrawal must be inside the normal window.
-  const isEditingActive = existingRows.some((r) => r.status !== 'withdrawn');
+  const isEditingActive = existingRows.some((r) => r.status !== 'withdrawn' && r.status !== 'rejected');
+  // The host's no to one of their characters. Only staff take it back: no edit or withdrawal here touches it.
+  const turnedDown = existingRows.some((r) => r.status === 'rejected');
 
   const window = isEditingActive
     ? signupEditState({
@@ -142,10 +147,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
 
   // One of their characters that isn't in a clan running this (lib/eventSeats otherCharactersFor).
   if (selectedIds.some((cid) => cid <= 0)) {
-    // The host's no is to the person, not to one of their characters.
-    if (existingRows.some((r) => r.status === 'rejected')) {
-      return NextResponse.json({ error: 'The host turned down your sign-up. Ask them before signing up with another character.' }, { status: 403 });
-    }
+    if (turnedDown && !invite) return NextResponse.json({ error: TURNED_DOWN }, { status: 403 });
     const seated = session.playerId == null ? null : await seatPicks(event, session.playerId, selectedIds);
     if (!seated) return NextResponse.json({ error: 'Account not linked to your user' }, { status: 403 });
     selectedIds = seated;
@@ -159,6 +161,10 @@ export async function submitEventSignup(session: SignupSession, id: number, body
     const acc = accountById.get(cid);
     if (!acc) {
       return NextResponse.json({ error: 'Account not linked to your user' }, { status: 403 });
+    }
+    // A seat of this event alone is no second try; a character in one of the clans may ask again below.
+    if (turnedDown && !invite && acc.kind === 'event' && !existingRows.some((r) => r.clanMemberId === cid)) {
+      return NextResponse.json({ error: TURNED_DOWN }, { status: 403 });
     }
     if (!mayJoinWith(acc)) {
       return NextResponse.json({ error: `${acc.rsn} must be verified before signing up` }, { status: 403 });
@@ -177,17 +183,19 @@ export async function submitEventSignup(session: SignupSession, id: number, body
   // "STRAIGHT IN" (events.signups_auto_approve, lib/joinFlow): the host chose to skip the OK, so a new
   // sign-up is approved as it is made and placed like an invited one. A held character still waits:
   // straight in never seats somebody staff have not vouched for.
-  // So does a guest character of somebody already in, where the event asks about every outsider.
+  // So does somebody turned down before, and a guest character where the event asks about every outsider,
+  // unless the host has said yes to this person for it (an approved request leaves an invitation).
   const asksFirst =
-    entryOf(event.entry) === 'approval' &&
-    selectedIds.some((cid) => accountById.get(cid)?.kind === 'event') &&
-    myAccounts.some((a) => a.kind !== 'event');
+    turnedDown ||
+    (entryOf(event.entry) === 'approval' &&
+      selectedIds.some((cid) => accountById.get(cid)?.kind === 'event') &&
+      !(session.playerId != null && (await invitedToEvent(id, session.playerId))));
   const straightIn = !!event.signupsAutoApprove && !held && !asksFirst;
 
   // Deselected accounts (previously signed up, now unchecked) get withdrawn — but only when their fee
   // is untouched. A paid fee means money changed hands, so it needs an admin (mirrors DELETE). Check
   // up front so we never half-apply.
-  const deselected = existingRows.filter((r) => !selectedIds.includes(r.clanMemberId) && r.status !== 'withdrawn');
+  const deselected = existingRows.filter((r) => !selectedIds.includes(r.clanMemberId) && r.status !== 'withdrawn' && r.status !== 'rejected');
   for (const r of deselected) {
     const fee = await db.query.signupFees.findFirst({ where: eq(signupFees.signupId, r.id) });
     if (fee && fee.status !== 'pending') {
@@ -493,7 +501,7 @@ export async function withdrawEventSignup(session: SignupSession, id: number): P
   const existingRows = await db.query.eventSignups.findMany({
     where: and(eq(eventSignups.eventId, id), eq(eventSignups.userId, session.userId)),
   });
-  const active = existingRows.filter((r) => r.status !== 'withdrawn');
+  const active = existingRows.filter((r) => r.status !== 'withdrawn' && r.status !== 'rejected');
   if (active.length === 0) {
     return NextResponse.json({ ok: true });
   }
