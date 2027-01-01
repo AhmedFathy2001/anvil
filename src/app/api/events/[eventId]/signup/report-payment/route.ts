@@ -1,12 +1,21 @@
 import { track } from '@/lib/analytics';
 import { NextResponse } from 'next/server';
-import { eventForRequest } from '@/lib/eventScope';
+import { eventForRequest, readableEventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
-import { eventSignups, signupFees, users } from '@/db/schema';
+import { eventSignups, signupFees, teamInvites, users } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { verifyUser } from '@/lib/auth';
 import { feeClanOf, feeCollectors } from '@/lib/feeCollectors';
+import { checkInvite, isWellFormedToken } from '@/lib/teamInvites';
 import { refusePractice } from '@/lib/practiceGuard';
+
+/** Whether this viewer may be told who collects for a team: they can see the event, or hold that team's link. */
+async function mayAskAbout(request: Request, eventId: number, teamId: number, token: string | null): Promise<boolean> {
+  if (await readableEventForRequest(request, eventId)) return true;
+  if (!isWellFormedToken(token)) return false;
+  const invite = await db.query.teamInvites.findFirst({ where: eq(teamInvites.token, token!) });
+  return invite?.teamId === teamId && checkInvite(invite, { now: Date.now(), eventId, signupsOpen: true }).ok;
+}
 
 // Returns the list of staff who can collect fees, plus the authenticated user's
 // own existing payment report (if any) so the form can pre-populate.
@@ -46,12 +55,14 @@ export async function GET(
     : null;
 
   // The form names the team being joined while there is no sign-up to read it from.
-  const team = Number(new URL(request.url).searchParams.get('team'));
+  const query = new URL(request.url).searchParams;
+  const team = Number(query.get('team'));
+  const joining = !signup && Number.isInteger(team) && team > 0 && (await mayAskAbout(request, id, team, query.get('invite'))) ? team : null;
   const clanId = await feeClanOf({
     event,
     playerId: session.playerId ?? null,
     signup: signup ?? null,
-    joiningTeamId: Number.isInteger(team) && team > 0 ? team : null,
+    joiningTeamId: joining,
   });
   const { clanName, collectors } = await feeCollectors(clanId);
 
@@ -66,7 +77,12 @@ export async function GET(
     if (past) collectors.push({ ...past, role: 'not in this clan’s staff' });
   }
 
-  return NextResponse.json({ collectors, clanName, fee });
+  return NextResponse.json({
+    // Their Discord names are for somebody who has signed up and owes them gp.
+    collectors: signup ? collectors : collectors.map((c) => ({ ...c, discordUsername: null })),
+    clanName,
+    fee,
+  });
 }
 
 export async function POST(

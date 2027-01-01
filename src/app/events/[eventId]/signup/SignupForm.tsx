@@ -759,7 +759,7 @@ export default function SignupForm({
       {/* WHO TO PAY, BEFORE THEY COMMIT. The payment report below only exists once a sign-up does,
           so somebody deciding whether to enter used to see a price and no one to give it to. */}
       {event.signupFee && !existingSignup ? (
-        <FeeWhoToPay eventId={eventId} teamId={inviteToUse?.teamId ?? clanSide?.id ?? requestedTeamId} amount={event.signupFee} creator={creator} />
+        <FeeWhoToPay eventId={eventId} teamId={inviteToUse?.teamId ?? clanSide?.id ?? requestedTeamId} inviteToken={inviteToUse?.token ?? null} amount={event.signupFee} creator={creator} />
       ) : null}
 
       {/* Per-account fee summary (multi-account 'per-account' fee mode — one fee per entered account). */}
@@ -767,7 +767,7 @@ export default function SignupForm({
         <div className="border border-card-border rounded-xl p-4 bg-card-bg space-y-2">
           <h2 className="text-sm font-bold flex items-center gap-2">
             <span className="w-1 h-4 bg-gold rounded-full" />
-            Fees · one per account
+            Fees, one per account
           </h2>
           <ul className="space-y-1 text-sm">
             {accountFees.map((f, i) => (
@@ -1198,7 +1198,7 @@ function PaymentReportSection({
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold flex items-center gap-2">
           <span className="w-1 h-4 bg-gold rounded-full" />
-          Fee · {fee.amount.toLocaleString()} gp
+          Fee: {fee.amount.toLocaleString()} gp
         </h2>
         <FeeStatusBadge status={currentStatus} />
       </div>
@@ -1284,12 +1284,13 @@ function FeeStatusBadge({ status }: { status: string }) {
  * report uses (any signed-in viewer may), and falls back to "the clan's treasurer" when it is empty
  * or will not load.
  */
-function FeeWhoToPay({ eventId, teamId, amount, creator = false }: { eventId: number; teamId: number | null; amount: number; creator?: boolean }) {
+function FeeWhoToPay({ eventId, teamId, inviteToken, amount, creator = false }: { eventId: number; teamId: number | null; inviteToken: string | null; amount: number; creator?: boolean }) {
   const [names, setNames] = useState<string[] | null>(null);
   const [clanName, setClanName] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    clanFetch(`/api/events/${eventId}/signup/report-payment${teamId != null ? `?team=${teamId}` : ''}`)
+    const joining = teamId != null ? `?team=${teamId}${inviteToken ? `&invite=${inviteToken}` : ''}` : '';
+    clanFetch(`/api/events/${eventId}/signup/report-payment${joining}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { collectors?: FeeCollectorOption[]; clanName?: string | null } | null) => {
         if (!alive) return;
@@ -1300,7 +1301,7 @@ function FeeWhoToPay({ eventId, teamId, amount, creator = false }: { eventId: nu
     return () => {
       alive = false;
     };
-  }, [eventId, teamId]);
+  }, [eventId, teamId, inviteToken]);
 
   const who =
     names == null || names.length === 0

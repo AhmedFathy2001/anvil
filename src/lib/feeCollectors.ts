@@ -12,7 +12,7 @@ import { accounts, clanMemberships, clanStaff, eventParticipants, hosts, teams, 
 import { teamCollectsOwnFees } from '@/lib/accountChangeRules';
 import { signupSeatsFor } from '@/lib/eventSeats';
 import { heldInviteTeamId } from '@/lib/heldEntries';
-import { clanSidesFor } from '@/lib/perClanTeams';
+import { clanSidesFor, onTheBoard } from '@/lib/perClanTeams';
 
 const COLLECTS = ['admin', 'owner', 'treasurer'];
 
@@ -56,7 +56,10 @@ export async function feeClanOf(opts: {
       .select({ clanId: teams.clanId })
       .from(teams)
       .where(and(eq(teams.id, teamId), eq(teams.eventId, event.id)));
-    return team ? feeClanFor(event, team) : null;
+    if (!team) return null;
+    const clanId = feeClanFor(event, team);
+    // A co-host that left before the start can leave its team behind, players and all. They pay the host.
+    return clanId === event.clanId || (await onTheBoard(event.id, clanId)) ? clanId : event.clanId;
   };
 
   if (!signup) {
