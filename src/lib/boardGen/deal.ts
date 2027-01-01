@@ -89,8 +89,16 @@ export const partsOf = (t: PoolTask) => (t.amountIn === 'parts' ? (t.row.parts?.
 
 /** Player kills are easy to fake, so they never pay like the work beside them. */
 const PVP_RATE = 0.6;
-/** XP pays more for its time than the easy bosses at its level. */
-export const rateOf = (t: PoolTask) => (t.kind === 'xp' ? XP_RATE : t.pvp ? PVP_RATE : 1);
+/**
+ * One raid gives everybody in it a clear. Each of them still spends the time, so it isn't cut by the
+ * party, but a clear in company is done sooner, with others to carry it and a chest at the end. A full
+ * five pays about three quarters of what the same clears would alone, a duo nearly nine tenths.
+ */
+const COMPANY = 0.18;
+const MOST_COMPANY = 5;
+const companyRate = (party: number) => Math.min(MOST_COMPANY, Math.max(1, party)) ** -COMPANY;
+/** Training pays more for its time than the easy bosses at its level: laps are XP by another name. */
+export const rateOf = (t: PoolTask) => (t.kind === 'xp' || t.style === 'laps' ? XP_RATE : t.pvp ? PVP_RATE : t.mix === 'raids' ? companyRate(t.party ?? 1) : 1);
 
 /** A clan's own task keeps the points the clan gave it. */
 export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || setPoints(t.task)?.total || (t.task.kind === 'count' || t.task.kind === 'xp'
