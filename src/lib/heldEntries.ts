@@ -32,6 +32,27 @@ export async function noteHeldInvite(opts: { clanId: number; seatId: number; sig
   });
 }
 
+/** The team whose link a held sign-up came through, or null. */
+export async function heldInviteTeamId(signupId: number, seatId: number | null): Promise<number | null> {
+  if (seatId == null) return null;
+  const notes = await db
+    .select({ newValue: clanAuditLog.newValue })
+    .from(clanAuditLog)
+    .where(and(eq(clanAuditLog.clanMemberId, seatId), eq(clanAuditLog.eventType, HELD_INVITE)))
+    .orderBy(desc(clanAuditLog.id));
+  for (const n of notes) {
+    try {
+      const v = JSON.parse(n.newValue ?? '{}') as { signupId?: number; inviteId?: number };
+      if (v.signupId !== signupId || typeof v.inviteId !== 'number') continue;
+      const invite = await db.query.teamInvites.findFirst({ where: eq(teamInvites.id, v.inviteId), columns: { teamId: true } });
+      return invite?.teamId ?? null;
+    } catch {
+      /* not ours */
+    }
+  }
+  return null;
+}
+
 export interface WithdrawnEntry {
   eventId: number;
   eventName: string;

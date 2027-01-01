@@ -2,9 +2,10 @@ import { track } from '@/lib/analytics';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
-import { clanStaff, eventSignups, signupFees, users } from '@/db/schema';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eventSignups, signupFees, users } from '@/db/schema';
+import { and, eq } from 'drizzle-orm';
 import { verifyUser } from '@/lib/auth';
+import { feeClanOf, feeCollectors } from '@/lib/feeCollectors';
 import { refusePractice } from '@/lib/practiceGuard';
 
 // Returns the list of staff who can collect fees, plus the authenticated user's
@@ -36,17 +37,6 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid event id' }, { status: 400 });
   }
 
-  const collectors = await db
-    .select({
-      id: users.id,
-      displayName: users.displayName,
-      discordUsername: users.discordUsername,
-      role: clanStaff.role,
-    })
-    .from(users)
-    .innerJoin(clanStaff, eq(clanStaff.userId, users.id))
-    .where(and(eq(clanStaff.clanId, event.clanId), inArray(clanStaff.role, ['admin', 'owner', 'treasurer'])));
-
   const signup = await db.query.eventSignups.findFirst({
     where: and(eq(eventSignups.eventId, id), eq(eventSignups.userId, session.userId)),
   });
@@ -55,7 +45,28 @@ export async function GET(
     ? await db.query.signupFees.findFirst({ where: eq(signupFees.signupId, signup.id) })
     : null;
 
-  return NextResponse.json({ collectors, fee });
+  // The form names the team being joined while there is no sign-up to read it from.
+  const team = Number(new URL(request.url).searchParams.get('team'));
+  const clanId = await feeClanOf({
+    event,
+    playerId: session.playerId ?? null,
+    signup: signup ?? null,
+    joiningTeamId: Number.isInteger(team) && team > 0 ? team : null,
+  });
+  const { clanName, collectors } = await feeCollectors(clanId);
+
+  // Somebody already named who is not on the list (they changed team, or that person left the staff):
+  // keep showing who they said they paid.
+  const named = fee?.reportedCollectorUserId;
+  if (named != null && !collectors.some((c) => c.id === named)) {
+    const [past] = await db
+      .select({ id: users.id, displayName: users.displayName, discordUsername: users.discordUsername })
+      .from(users)
+      .where(eq(users.id, named));
+    if (past) collectors.push({ ...past, role: 'not in this clan’s staff' });
+  }
+
+  return NextResponse.json({ collectors, clanName, fee });
 }
 
 export async function POST(
@@ -105,17 +116,9 @@ export async function POST(
   }
 
   if (body.collectorUserId !== null) {
-    // A collector is staff of THIS event's clan — the same set the picker above lists. It used to ask
-    // users.role, which is global and says nothing about this clan.
-    const [collector] = await db
-      .select({ id: clanStaff.userId })
-      .from(clanStaff)
-      .where(and(
-        eq(clanStaff.clanId, event.clanId),
-        eq(clanStaff.userId, body.collectorUserId),
-        inArray(clanStaff.role, ['admin', 'owner', 'treasurer']),
-      ))
-      .limit(1);
+    // The same set the picker above lists: staff of the clan that holds this player's fee.
+    const clanId = await feeClanOf({ event, playerId: session.playerId ?? null, signup });
+    const collector = (await feeCollectors(clanId)).collectors.some((c) => c.id === body.collectorUserId);
     if (!collector) {
       return NextResponse.json(
         { error: 'Selected user is not authorized to collect fees' },
