@@ -4,19 +4,23 @@
 // activity streak's active days, finished SOTW/BOTW standings). Every award is one ledger row whose
 // (clan, seat, source, ref) is unique, so a sweep that runs twice gives nothing twice.
 
-import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanPoints, clanRoster, events, playerEventFacts, settings, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { clanPoints, clanRoster, eventCohosts, events, playerEventFacts, settings, teams, weeklyCompetitionClans, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { streakStatusFor } from '@/lib/activityStreaks';
 import {
   AUTO_SOURCES,
   POINTS_KEY,
+  creditedSeat,
+  leastGain,
   mutualThanks,
   parsePointsSetting,
   thanksRefusal,
   tilePoints,
+  tookPart,
   weekOf,
+  type PointSeat,
   type PointSource,
   type PointsConfig,
   type ThanksRefusal,
@@ -25,6 +29,7 @@ import { huntRowPlaced, huntRsnKey } from '@/lib/itemHunt';
 import { huntStandings } from '@/lib/itemHuntDb';
 import { log } from '@/lib/logger';
 import { getSetting, setSetting } from '@/lib/settings';
+import { computeLeaderboard, getEffectiveParticipants } from '@/lib/weekly';
 
 export async function loadPointsConfig(clanId: number): Promise<PointsConfig> {
   return parsePointsSetting(await getSetting(clanId, POINTS_KEY));
@@ -34,14 +39,33 @@ export async function savePointsConfig(clanId: number, cfg: PointsConfig): Promi
   await setSetting(clanId, POINTS_KEY, JSON.stringify(cfg));
 }
 
+type Comp = typeof weeklyCompetitions.$inferSelect;
+
+/** This clan's own entrants: a partner clan's rows carry its id, the host's may carry none. */
+const ownSide = (comp: Comp, clanId: number) =>
+  comp.clanId === clanId ? or(isNull(weeklyParticipants.clanId), eq(weeklyParticipants.clanId, clanId)) : eq(weeklyParticipants.clanId, clanId);
+
+/** A finished SOTW or BOTW's first ten from this clan, best first, as the results show them, with enough gained to count. */
+async function gainTopSeats(comp: Comp, clanId: number, cfg: PointsConfig): Promise<{ seatId: number | null }[]> {
+  const ours = new Set(
+    (await db.select({ id: weeklyParticipants.id }).from(weeklyParticipants).where(and(eq(weeklyParticipants.competitionId, comp.id), eq(weeklyParticipants.flagged, 0), ownSide(comp, clanId)))).map((p) => p.id),
+  );
+  const rows = (await getEffectiveParticipants(comp.id)).filter((p) => ours.has(p.id));
+  const seatOf = new Map(rows.map((p) => [p.rsn, p.clanMemberId]));
+  return computeLeaderboard(rows)
+    .filter((e) => e.gained >= leastGain(cfg, comp.type))
+    .slice(0, 10)
+    .map((e) => ({ seatId: seatOf.get(e.rsn) ?? null }));
+}
+
 /** A finished hunt's first ten placed entrants from this clan's roster, best first. */
-async function huntTopSeats(comp: typeof weeklyCompetitions.$inferSelect, clanId: number): Promise<{ seatId: number | null }[]> {
+async function huntTopSeats(comp: Comp, clanId: number): Promise<{ seatId: number | null }[]> {
   const st = await huntStandings(comp);
   if (!st) return [];
   const ours = await db
     .select({ rsn: weeklyParticipants.rsn, seatId: weeklyParticipants.clanMemberId })
     .from(weeklyParticipants)
-    .where(and(eq(weeklyParticipants.competitionId, comp.id), eq(weeklyParticipants.flagged, 0), sql`(${weeklyParticipants.clanId} is null or ${weeklyParticipants.clanId} = ${clanId})`));
+    .where(and(eq(weeklyParticipants.competitionId, comp.id), eq(weeklyParticipants.flagged, 0), ownSide(comp, clanId)));
   const seatOf = new Map(ours.map((p) => [huntRsnKey(p.rsn), p.seatId]));
   return st.rows
     .filter((r) => huntRowPlaced(st.config, r) && seatOf.has(huntRsnKey(r.rsn)))
@@ -88,6 +112,35 @@ async function currentSeats(clanId: number) {
     .where(and(eq(clanRoster.clanId, clanId), isNull(clanRoster.leftAt), ne(clanRoster.kind, 'event')));
 }
 
+/** For a batch of event rows: each one's clans (host first) and the person's current seats in them. */
+async function clansAndSeats(rows: { eventId: number; hostId: number; accountId: number | null; playerId: number | null }[]) {
+  const eventIds = [...new Set(rows.map((r) => r.eventId))];
+  const partners = eventIds.length
+    ? await db.select({ eventId: eventCohosts.eventId, clanId: eventCohosts.clanId }).from(eventCohosts).where(and(inArray(eventCohosts.eventId, eventIds), eq(eventCohosts.status, 'accepted')))
+    : [];
+  const clanIds = [...new Set([...rows.map((r) => r.hostId), ...partners.map((p) => p.clanId)])];
+  const accountIds = [...new Set(rows.flatMap((r) => r.accountId ?? []))];
+  const playerIds = [...new Set(rows.flatMap((r) => r.playerId ?? []))];
+  const seats: (PointSeat & { playerId: number | null })[] = accountIds.length
+    ? await db
+        .select({ id: clanRoster.id, clanId: clanRoster.clanId, accountId: clanRoster.accountId, kind: clanRoster.kind, playerId: clanRoster.playerId })
+        .from(clanRoster)
+        // clan-scope: global -- the clans running these events, to settle which one each player's points belong to.
+        .where(
+          and(
+            inArray(clanRoster.clanId, clanIds),
+            isNull(clanRoster.leftAt),
+            ne(clanRoster.kind, 'event'),
+            or(inArray(clanRoster.accountId, accountIds), playerIds.length ? inArray(clanRoster.playerId, playerIds) : undefined),
+          ),
+        )
+    : [];
+  return (r: (typeof rows)[number]) => ({
+    clans: [r.hostId, ...partners.filter((p) => p.eventId === r.eventId).map((p) => p.clanId)],
+    seats: seats.filter((s) => s.accountId === r.accountId || (r.playerId != null && s.playerId === r.playerId)),
+  });
+}
+
 /**
  * The automatic awards for one clan: events that ended in the last 30 days, this week's active
  * members, and SOTW/BOTW that finished in the last 30 days. Returns how many rows were added.
@@ -120,27 +173,49 @@ export async function sweepAutoPoints(clanId: number, cfg: PointsConfig, now = D
     const rows = await db
       .select({
         eventId: playerEventFacts.eventId,
-        seatId: playerEventFacts.clanMemberId,
+        hostId: events.clanId,
+        teamClanId: teams.clanId,
+        playedClanId: clanRoster.clanId,
+        accountId: clanRoster.accountId,
+        playerId: clanRoster.playerId,
         submissions: playerEventFacts.submissions,
         activeDays: playerEventFacts.activeDays,
+        xpGained: playerEventFacts.xpGained,
+        kcGained: playerEventFacts.kcGained,
         tiles: playerEventFacts.tilesContributed,
         teamRank: playerEventFacts.teamRank,
         teamsTotal: playerEventFacts.teamsTotal,
       })
       .from(playerEventFacts)
       .innerJoin(events, eq(events.id, playerEventFacts.eventId))
-      .where(and(eq(events.clanId, clanId), eq(events.practice, false), gte(ended, since), lt(ended, nowText)));
+      .innerJoin(clanRoster, eq(clanRoster.id, playerEventFacts.clanMemberId))
+      .leftJoin(teams, eq(teams.id, playerEventFacts.teamId))
+      // clan-scope: this clan -- events it hosts, or co-hosts and said yes to.
+      .where(
+        and(
+          or(
+            eq(events.clanId, clanId),
+            inArray(events.id, db.select({ id: eventCohosts.eventId }).from(eventCohosts).where(and(eq(eventCohosts.clanId, clanId), eq(eventCohosts.status, 'accepted')))),
+          ),
+          eq(events.practice, false),
+          gte(ended, since),
+          lt(ended, nowText),
+        ),
+      );
+    const seatsIn = await clansAndSeats(rows);
     for (const r of rows) {
-      if (r.seatId == null || !seatIds.has(r.seatId)) continue;
-      const played = r.submissions > 0 || r.activeDays > 0;
-      if (!played) continue;
+      if (!tookPart(cfg, r)) continue;
+      const { clans, seats: theirs } = seatsIn(r);
+      const seat = creditedSeat(theirs, r.accountId, [r.teamClanId, r.playedClanId, r.hostId, ...clans].filter((c) => c != null && clans.includes(c)));
+      // Another of the event's clans gives theirs, from its own sweep.
+      if (!seat || seat.clanId !== clanId) continue;
       const ref = `e${r.eventId}`;
-      if (cfg.auto.event > 0) await give({ seatId: r.seatId, source: 'event', ref, points: cfg.auto.event });
+      if (cfg.auto.event > 0) await give({ seatId: seat.id, source: 'event', ref, points: cfg.auto.event });
       // The winning team always; second and third only when there were more than three teams.
       const top = r.teamRank === 1 || (r.teamRank != null && r.teamRank <= 3 && (r.teamsTotal ?? 0) > 3);
-      if (cfg.auto.top3 > 0 && top) await give({ seatId: r.seatId, source: 'top3', ref, points: cfg.auto.top3 });
+      if (cfg.auto.top3 > 0 && top) await give({ seatId: seat.id, source: 'top3', ref, points: cfg.auto.top3 });
       const tp = tilePoints(cfg, r.tiles);
-      if (tp > 0) await give({ seatId: r.seatId, source: 'tile', ref, points: tp });
+      if (tp > 0) await give({ seatId: seat.id, source: 'tile', ref, points: tp });
     }
   }
 
@@ -154,22 +229,25 @@ export async function sweepAutoPoints(clanId: number, cfg: PointsConfig, now = D
     const comps = await db
       .select()
       .from(weeklyCompetitions)
-      .where(and(eq(weeklyCompetitions.clanId, clanId), eq(weeklyCompetitions.status, 'completed'), gte(sql`replace(${weeklyCompetitions.endDate}, 'T', ' ')`, since)));
-    for (const c of comps) {
-      // A hunt is won by its own rule (drops, points, who was first), not by the kills or XP behind it.
-      const top = c.type === 'hunt' ? await huntTopSeats(c, clanId) : await db
-        .select({ seatId: weeklyParticipants.clanMemberId })
-        .from(weeklyParticipants)
-        .where(
-          and(
-            eq(weeklyParticipants.competitionId, c.id),
-            eq(weeklyParticipants.flagged, 0),
-            sql`(${weeklyParticipants.clanId} is null or ${weeklyParticipants.clanId} = ${clanId})`,
-            sql`coalesce(${weeklyParticipants.currentValue}, 0) > coalesce(${weeklyParticipants.baselineValue}, 0)`,
+      // clan-scope: this clan -- competitions it runs, or takes part in as an invited clan.
+      .where(
+        and(
+          or(
+            eq(weeklyCompetitions.clanId, clanId),
+            inArray(
+              weeklyCompetitions.id,
+              db.select({ id: weeklyCompetitionClans.competitionId }).from(weeklyCompetitionClans).where(and(eq(weeklyCompetitionClans.clanId, clanId), eq(weeklyCompetitionClans.status, 'accepted'))),
+            ),
           ),
-        )
-        .orderBy(desc(sql`coalesce(${weeklyParticipants.currentValue}, 0) - coalesce(${weeklyParticipants.baselineValue}, 0)`))
-        .limit(10);
+          eq(weeklyCompetitions.status, 'completed'),
+          gte(sql`replace(${weeklyCompetitions.endDate}, 'T', ' ')`, since),
+        ),
+      );
+    for (const c of comps) {
+      // Not before the last readings are in and the results are out (lib/weeklyFinish settleFinished).
+      if (!c.resultsPostedAt && now - Date.parse(c.endDate) < 3 * 3_600_000) continue;
+      // A hunt is won by its own rule (drops, points, who was first), not by the kills or XP behind it.
+      const top = c.type === 'hunt' ? await huntTopSeats(c, clanId) : await gainTopSeats(c, clanId, cfg);
       for (const t of top) if (t.seatId != null && seatIds.has(t.seatId)) await give({ seatId: t.seatId, source: 'weekly', ref: `w${c.id}`, points: cfg.auto.weekly });
     }
   }

@@ -195,7 +195,7 @@ test('a hunt’s clan points go to who won it, not to the most kills', async () 
     .insert(s.weeklyCompetitions)
     .values({
       clanId, type: 'hunt', metric: 'Fang', title: 'Fang hunt', status: 'completed', includeGuests: 0,
-      startDate: new Date(Date.now() - 48 * HOUR).toISOString(), endDate: new Date(Date.now() - HOUR).toISOString(),
+      startDate: new Date(Date.now() - 48 * HOUR).toISOString(), endDate: new Date(Date.now() - HOUR).toISOString(), resultsPostedAt: new Date().toISOString(),
       hunt: JSON.stringify({ v: 1, target: 'items', items: [{ id: 12922, name: 'Tanzanite fang', sources: ['Zulrah'], count: 'drops' }], petGroup: null, rule: 'most', ends: { kind: 'date' }, confirm: 'staff', killsOf: null, xpSkill: null }),
     })
     .returning();

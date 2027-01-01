@@ -209,6 +209,22 @@ function HowEarned({ config, canEdit, onSave }: { config: PointsConfig; canEdit:
         </Line>
         <Line label="Be active for a week">{auto('Be active for a week', 'week', 100)}</Line>
         <Line label="Reach the top 10 in Skill or Boss of the Week">{auto('Reach the top 10 in Skill or Boss of the Week', 'weekly', 500)}</Line>
+        <Line
+          label="Smallest gain that counts"
+          note={
+            <>
+              For Skill and Boss of the Week, and for XP and boss kill tiles in events
+              {editing && (
+                <span className="mt-1 flex flex-wrap items-center gap-2">
+                  {box('Smallest XP gain that counts', c.min.xp, (n) => ({ ...c, min: { ...c.min, xp: n } }), 1, 200_000_000, 'w-32')} XP, or
+                  {box('Fewest kills that count', c.min.kills, (n) => ({ ...c, min: { ...c.min, kills: n } }), 1, 100_000)} kills
+                </span>
+              )}
+            </>
+          }
+        >
+          {editing ? null : <span className="text-sm font-normal">{c.min.xp.toLocaleString('en-US')} XP or {c.min.kills.toLocaleString('en-US')} {c.min.kills === 1 ? 'kill' : 'kills'}</span>}
+        </Line>
       </ul>
       <h3 className="mb-1 mt-4 text-[12.5px] text-text-muted">From other people</h3>
       <ul>
