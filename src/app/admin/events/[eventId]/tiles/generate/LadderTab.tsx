@@ -6,15 +6,17 @@
 import { useEffect, useState } from 'react';
 import Input from '@/components/Input';
 import { amountText, DIFFICULTIES, hoursText, PACES, nextSeed, rowOf, setPoints, titleOf, deal, type Difficulty } from '@/lib/boardGen/deal';
-import { dealLadders, dropPay, extraPoints, groupLevel, groupPoints, groupSize, HOURS_A_DAY, huntHours, isLongShot, LADDER_KINDS, levelSplit, nextStep, pacedPool, partyFor, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
+import { dealLadders, dropPay, extraPoints, groupLevel, groupPoints, groupSize, HOURS_A_DAY, huntHours, isLongShot, levelSplit, nextStep, pacedPool, partyFor, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
 import { activePlayers, LENGTHS, MAX_TEAM, shortFor } from '@/lib/boardGen/board';
 import type { GeneratorData, Pace } from '@/lib/boardGen/types';
 import { LEVELS, type ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { cn } from '@/lib/utils';
 import { DEFAULT_DAYS } from './BoardTab';
+import { AREAS, areaOf, type Area } from '@/lib/boardGen/areas';
 import { START_OFF } from '@/lib/boardGen/draws';
 import DrawFold from '@/components/boardGen/DrawFold';
+import KindAmounts from '@/components/boardGen/KindAmounts';
 import { TeamField } from '@/components/boardGen/Board';
 import { btn, btnGold, Facts, Field, LeftOut, LevelGuide, LevelTag, link, Pic, Seg, useUndo } from '@/components/boardGen/parts';
 
@@ -37,7 +39,9 @@ const PREVIEW = 8;
 
 const sum = (list: number[]) => list.reduce((a, x) => a + x, 0);
 const iconOf = (g: LadderGroup) => g.task?.icon ?? g.extras[0]?.icon ?? null;
-const kindOf = (g: LadderGroup) => (g.extras.some((e) => e.pieces) ? 'Sets, paid piece by piece' : g.task && g.steps.length ? (g.task.kind === 'xp' ? 'Skills' : 'Bosses, raids and clues') : g.extras.some((e) => e.kind === 'feat') ? 'One-off feats' : 'Drops only');
+const kindOf = (g: LadderGroup) => (g.extras.some((e) => e.pieces) ? 'Sets, paid piece by piece' : g.task && g.steps.length ? (SKILLING.includes(areaOf(g.task)) ? 'Skills' : 'Bosses, raids and clues') : g.extras.some((e) => e.kind === 'feat') ? 'One-off feats' : 'Drops only');
+/** XP, and what people do for it. */
+const SKILLING: readonly Area[] = ['xp', 'training'];
 const KIND_ORDER = ['Bosses, raids and clues', 'Skills', 'One-off feats', 'Sets, paid piece by piece', 'Drops only'];
 
 export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
@@ -51,7 +55,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
   const roomFor = (fresh: boolean) => (fresh && data.replace ? data.replace.room : data.room);
   const redeal = (s: Omit<State, 'seed'>, from: number): State => {
     const next = nextSeed(from);
-    const pool = pacedPool(data.pool, s.pace);
+    const pool = pacedPool(data.pool, s.pace, s.settings);
     // Locked ladders keep their steps, timed for this pace.
     const now = new Map(pool.map((t) => [t.id, t]));
     const locked = s.groups.filter((g) => g.lock).map((g) => ({ ...g, task: g.task && (now.get(g.task.id) ?? g.task), extras: g.extras.map((t) => now.get(t.id) ?? t) }));
@@ -65,7 +69,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
       groups: [],
       difficulty: 'mid',
       pace: data.habits?.pace ?? 'regular',
-      settings: { days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))), steps: 3, perLevel: levelSplit('mid', fresh ? Math.min(data.replace!.tiles, 300) : Math.min(100, data.room)), kinds: { count: true, xp: true, feat: true, drop: true }, off: START_OFF, out: [] },
+      settings: { days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? data.teamGuess))), steps: 3, perLevel: levelSplit('mid', fresh ? Math.min(data.replace!.tiles, 300) : Math.min(100, data.room)), amounts: {}, off: START_OFF, out: [] },
     }, seed);
   });
   const [sel, setSel] = useState<string | null>(null);
@@ -83,6 +87,12 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
   const total = sum(groups.map(groupSize));
   const points = sum(groups.map((g) => groupPoints(g, pay)));
   const counts = [...new Set([50, 100, 200, 250, 300].filter((n) => n <= room).concat(want, room < 50 ? room : []))].sort((a, b) => a - b);
+
+  const byArea = Object.fromEntries(AREAS.map((a) => [a.key, 0])) as Record<Area, number>;
+  for (const g of groups) {
+    if (g.task) byArea[areaOf(g.task)] += g.steps.length;
+    for (const t of g.extras) byArea[areaOf(t)]++;
+  }
 
   const change = (patch: Partial<State['settings']>, difficulty = state.difficulty, from = groups) => set(redeal({ groups: from, difficulty, fresh, pace: state.pace, settings: { ...settings, ...patch } }, state.seed));
   /** Change one group; an emptied one goes. */
@@ -128,7 +138,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
             <LevelTag level={groupLevel(g)} />
           </div>
         </div>
-        {hasSteps && <p className="mb-2 text-xs text-text-muted">{party > 1 ? 'Everybody in the raid counts, so a full party gets there in fewer raids. ' : ''}Hours are everyone&rsquo;s added up. Each step pays for its new part only.</p>}
+        {hasSteps && <p className="mb-2 text-xs text-text-muted">{party > 1 ? 'Everybody in the raid counts, so a full party gets there in fewer raids and each clear pays a little less than one done alone. ' : ''}Hours are everyone&rsquo;s added up. Each step pays for its new part only.</p>}
         <ul className="text-sm">
           {rungsOf(g).map((r, i) => (
             <PanelRow key={r.n} title={titleOf(r)} sub={`${i ? `${hoursText(r.hours)} in all, ${hoursText(r.extra)} of it new` : `About ${hoursText(r.hours)}`}${party > 1 ? `. ${raidsText(r.n, party, g.group === 'nex' ? 'kill' : 'raid')}` : ''}`} points={r.points} onRemove={() => edit(g.group, { steps: g.steps.filter((n) => n !== r.n), lock: true })} />
@@ -204,20 +214,8 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
         <Field label="Players in each raid">
           <Seg label="Players in each raid" value={settings.raidTeam ?? 0} options={[[0, 'Full team'], [5, '5'], [4, '4'], [3, '3'], [2, '2'], [1, 'Solo']]} onChange={(n) => change({ raidTeam: n || undefined })} />
         </Field>
-        <Field label="What's on it">
-          <div className="flex flex-wrap gap-1.5">
-            {LADDER_KINDS.map((k) => {
-              const on = settings.kinds[k.key];
-              const last = on && Object.values(settings.kinds).filter(Boolean).length === 1;
-              return (
-                <button key={k.key} type="button" aria-pressed={on} disabled={last} onClick={() => change({ kinds: { ...settings.kinds, [k.key]: !on } })} className={cn('min-h-12 rounded-lg border px-3.5 text-sm transition-colors', on ? 'border-gold/50 bg-gold/10 text-foreground' : 'border-card-border text-text-muted line-through')}>
-                  {k.name}
-                </button>
-              );
-            })}
-          </div>
-        </Field>
       </div>
+      <KindAmounts amounts={settings.amounts ?? {}} dealt={byArea} want={want} onChange={(amounts) => change({ amounts })} />
       <DrawFold off={settings.off ?? START_OFF} onChange={(off) => change({ off })} />
 
       <div>

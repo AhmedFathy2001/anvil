@@ -4,10 +4,11 @@
 
 import { ladderPoints, levelPoints, type ContentLevel } from '@/lib/contentLevels';
 import type { TileConditions } from '@/lib/tileConditions';
+import { AREAS, areaOf, type Area } from './areas';
 import { activePlayers } from './board';
 import { amountsOf, deal, paidHours, partsOf, rateOf, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
 import { isOff, type DrawKey } from './draws';
-import type { DealtTile, Pace, PoolTask, TaskKind } from './types';
+import type { DealtTile, Pace, PoolTask } from './types';
 
 export interface LadderGroup {
   group: string;
@@ -19,14 +20,6 @@ export interface LadderGroup {
   extras: PoolTask[];
   lock: boolean;
 }
-
-export type LadderKind = Exclude<TaskKind, 'own'>;
-export const LADDER_KINDS: { key: LadderKind; name: string }[] = [
-  { key: 'count', name: 'Bosses, raids and clues' },
-  { key: 'xp', name: 'Skills' },
-  { key: 'feat', name: 'One-off feats' },
-  { key: 'drop', name: 'Drops' },
-];
 
 export interface LadderSettings {
   days: number;
@@ -40,7 +33,8 @@ export interface LadderSettings {
   steps: number;
   /** Tiles wanted from each level, level 1 first. */
   perLevel: number[];
-  kinds: Record<LadderKind, boolean>;
+  /** How many tiles of a kind the host asked for. The kinds without a number share what is left. */
+  amounts?: Partial<Record<Area, number>>;
   /** Kinds of tile the host keeps off (./draws). Only player kills when absent. */
   off?: readonly DrawKey[];
   /** Groups the host asked to leave out. */
@@ -68,8 +62,11 @@ export function levelSplit(difficulty: Difficulty, count: number): number[] {
  * The pool at a clan's pace: everything here reads `hours`, so a sweaty clan climbs further in the same
  * time. Points follow, and only compare with each other. `ordinary` keeps what the tile itself records.
  */
-export const pacedPool = (pool: readonly PoolTask[], pace: Pace): PoolTask[] =>
-  pace === 'regular' ? [...pool] : pool.map((t) => ({ ...t, hours: timeOf(t, pace), ordinary: t.hours, ...(t.pieces ? { pieces: t.pieces.map((p) => ({ ...p, hours: timeOf(p, pace) })) } : {}) }));
+export const pacedPool = (pool: readonly PoolTask[], pace: Pace, raid?: Pick<LadderSettings, 'days' | 'team' | 'raidTeam'>): PoolTask[] => {
+  const paced = pace === 'regular' ? [...pool] : pool.map((t) => ({ ...t, hours: timeOf(t, pace), ordinary: t.hours, ...(t.pieces ? { pieces: t.pieces.map((p) => ({ ...p, hours: timeOf(p, pace) })) } : {}) }));
+  // What a clear pays depends on how many share the raid, so the raid team the host expects goes in too.
+  return raid ? paced.map((t) => (t.party ? { ...t, party: partyFor(t, { ...raid, pace }) } : t)) : paced;
+};
 
 /** The top of a ladder, in hours, for an event this long and a team this size. Ten players a team is the yardstick. */
 export const topHours = (days: number, team = 10) =>
@@ -208,6 +205,25 @@ const EVERY_RAID = 200;
 const SKILL_SHARE = 0.12;
 const SKILL_ROOM = 0.7;
 
+/** Share `n` tiles over the levels in step with `want`, never past what each has room for. */
+function spread(n: number, want: readonly number[], room: readonly number[]): number[] {
+  const out = want.map(() => 0);
+  for (let left = n; left > 0; left--) {
+    let best = -1;
+    let most = 0;
+    for (let i = 0; i < out.length; i++) {
+      const due = out[i] < room[i] ? (want[i] + 0.01) / (out[i] + 1) : 0;
+      if (due > most) [best, most] = [i, due];
+    }
+    if (best < 0) break;
+    out[best]++;
+  }
+  return out;
+}
+
+/** About this share of a list is drops. */
+const DROP_SHARE = 0.3;
+
 /** No group may hold more than this share of the points: a shorter list has fewer groups to share them. */
 const shareCap = (tiles: number) => (tiles < 100 ? 0.1 : tiles < 200 ? 0.075 : 0.05);
 
@@ -222,108 +238,141 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const byGroup = new Map(groups.map((g) => [g.group, g]));
   const total = s.perLevel.reduce((a, x) => a + x, 0);
   // A set scored piece by piece stands in for the same thing as one tile, unless the host left it out.
-  const replaced = new Set(pool.flatMap((t) => (t.replaces && !isOff(t, s.off) && s.kinds[t.kind as LadderKind] && !s.out.includes(t.group) ? t.replaces : [])));
+  const replaced = new Set(pool.flatMap((t) => (t.replaces && !isOff(t, s.off) && t.kind !== 'own' && s.amounts?.[areaOf(t)] !== 0 && !s.out.includes(t.group) ? t.replaces : [])));
   const takenIds = new Set(pool.filter((t) => s.taken.includes(t.family)).map((t) => t.id));
   /** A piece and its set never both: whichever was dealt first stays. */
   const dealt = new Set(locked.flatMap((g) => g.extras.map((t) => t.id)));
   const covered = new Set(locked.flatMap((g) => g.extras.flatMap((t) => t.covers ?? [])));
   const clashes = (t: PoolTask) => covered.has(t.id) || (t.covers ?? []).some((id) => dealt.has(id));
-  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && !isOff(t, s.off) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !(s.raidTeam && playersNeeded(t) > s.raidTeam) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
+  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && !isOff(t, s.off) && s.amounts?.[areaOf(t)] !== 0 && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !(s.raidTeam && playersNeeded(t) > s.raidTeam) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
   // Of tiles that fill each other, one for this list, drawn here so it isn't always the hardest.
   const theOne = new Map<string, string | null>(locked.flatMap((g) => (g.task?.oneOf ? [[g.task.oneOf, null] as const] : [])));
   for (const t of shuffled(pool.filter((x) => x.oneOf && allowed(x) && s.perLevel[x.level - 1] > 0), rand)) if (!theOne.has(t.oneOf!)) theOne.set(t.oneOf!, t.id);
-  let carry = 0;
+  /** Deal this many from each level, out of the tasks `mine` lets through. Says how many it couldn't. */
+  const round = (perLevel: readonly number[], mine: (t: PoolTask) => boolean, dropShare: number): number => {
+    let carry = 0;
+    // A boss an earlier round dealt only a drop from can still get its ladder.
+    const early = new Set(groups.filter((g) => !g.lock && !g.steps.length));
+    const open = (t: PoolTask) => !byGroup.has(t.group) || early.has(byGroup.get(t.group)!);
+    for (let level = 6; level >= 1; level--) {
+      const held = locked.reduce((a, g) => a + (g.task?.level === level && mine(g.task) ? g.steps.length : 0) + g.extras.filter((e) => e.level === level && mine(e)).length, 0);
+      const need = Math.max(0, perLevel[level - 1] + carry - held);
+      const at = pool.filter((t) => t.level === level && mine(t) && allowed(t) && (!t.oneOf || theOne.get(t.oneOf) === t.id));
+      const mixed = shuffled(at.filter((t) => t.kind !== 'drop' && open(t)), rand);
+      // A long list has every raid on it, not only the ones the shuffle brought up.
+      const main = (t: PoolTask) => total >= EVERY_RAID && t.mix === 'raids' && t.id.startsWith('kc:');
+      // Skills are all at the first level, where every easy boss is too: some of the room is theirs.
+      const forSkills = Math.min(total * SKILL_SHARE, (need - Math.round(need * dropShare)) * SKILL_ROOM);
+      const skills = new Set(mixed.filter((t) => t.kind === 'xp').slice(0, Math.round(forSkills / s.steps)));
+      const first = (t: PoolTask) => main(t) || skills.has(t);
+      const goals = [...mixed.filter(first), ...mixed.filter((t) => !first(t))];
+      // A big hunt has room for a real long shot at the top levels. A small one doesn't.
+      // A team with thousands of hours to spend can go for a Scythe.
+      const reach = Math.max(topHours(s.days, s.team) * (level > 3 && total >= 100 ? 9 : 1.8), huntHours(s) * DROP_REACH);
+      const found = at.filter((t) => t.kind === 'drop' && !FILLER.test(t.label));
+      const ordered = bestFirst(shuffled(found.filter((t) => longest(t) <= reach), rand));
+      // Asked for by number: past what the team can expect, the nearest ones make it up, shown as long shots.
+      if (dropShare === 1) ordered.push(...found.filter((t) => longest(t) > reach).sort((a, b) => longest(a) - longest(b)));
+      const dropCount = Math.min(ordered.length, Math.round(need * dropShare));
+      // One in five is a set that pays piece by piece, where the team has the time for one.
+      const sets = new Set(ordered.filter((t) => t.pieces).slice(0, Math.ceil(dropCount * SET_SHARE)));
+      // "Any boss pet" before one boss's own: everybody has a shot at it, whatever they are killing.
+      const likely = ordered.filter((t) => t.style === 'pet' && !isLongShot(t, s.days));
+      const anyOf = (t: PoolTask) => (t.row.items?.length ?? 0) > 1;
+      const petCount = Math.min(likely.length, Math.round(dropCount * PET_SHARE));
+      const drops = [...sets, ...ordered.filter((t) => !sets.has(t))];
 
-  for (let level = 6; level >= 1; level--) {
-    const held = locked.reduce((a, g) => a + (g.task?.level === level ? g.steps.length : 0) + g.extras.filter((e) => e.level === level).length, 0);
-    const need = Math.max(0, s.perLevel[level - 1] + carry - held);
-    const at = pool.filter((t) => t.level === level && allowed(t) && (!t.oneOf || theOne.get(t.oneOf) === t.id));
-    const mixed = shuffled(at.filter((t) => t.kind !== 'drop' && !byGroup.has(t.group)), rand);
-    // A long list has every raid on it, not only the ones the shuffle brought up.
-    const main = (t: PoolTask) => total >= EVERY_RAID && t.mix === 'raids' && t.id.startsWith('kc:');
-    // Skills are all at the first level, where every easy boss is too: some of the room is theirs.
-    const forSkills = Math.min(total * SKILL_SHARE, (need - Math.round(need * 0.3)) * SKILL_ROOM);
-    const skills = new Set(mixed.filter((t) => t.kind === 'xp').slice(0, Math.round(forSkills / s.steps)));
-    const early = (t: PoolTask) => main(t) || skills.has(t);
-    const goals = [...mixed.filter(early), ...mixed.filter((t) => !early(t))];
-    // A big hunt has room for a real long shot at the top levels. A small one doesn't.
-    // A team with thousands of hours to spend can go for a Scythe.
-    const reach = Math.max(topHours(s.days, s.team) * (level > 3 && total >= 100 ? 9 : 1.8), huntHours(s) * DROP_REACH);
-    const ordered = bestFirst(shuffled(at.filter((t) => t.kind === 'drop' && !FILLER.test(t.label) && longest(t) <= reach), rand));
-    const dropCount = Math.min(ordered.length, Math.round(need * 0.3));
-    // One in five is a set that pays piece by piece, where the team has the time for one.
-    const sets = new Set(ordered.filter((t) => t.pieces).slice(0, Math.ceil(dropCount * SET_SHARE)));
-    // "Any boss pet" before one boss's own: everybody has a shot at it, whatever they are killing.
-    const likely = ordered.filter((t) => t.style === 'pet' && !isLongShot(t, s.days));
-    const anyOf = (t: PoolTask) => (t.row.items?.length ?? 0) > 1;
-    const petCount = Math.min(likely.length, Math.round(dropCount * PET_SHARE));
-    const drops = [...sets, ...ordered.filter((t) => !sets.has(t))];
-
-    let room = need - dropCount;
-    for (const t of goals) {
-      if (room <= 0) break;
-      const steps = t.kind === 'feat' ? [] : ladder(t, s.steps, ladderTop(s, t.level) * (t.pvp ? PVP_TOP : 1), rand, partyFor(t, s)).slice(0, room);
-      if (t.kind !== 'feat' && !steps.length) continue;
-      const g: LadderGroup = { group: t.group, name: t.groupName, task: t.kind === 'feat' ? null : t, steps, extras: t.kind === 'feat' ? [t] : [], lock: false };
-      groups.push(g);
-      byGroup.set(g.group, g);
-      room -= groupSize(g);
-    }
-
-    let left = dropCount + Math.max(0, room);
-    const give = (list: readonly PoolTask[], cap: number, keep = 0) => {
-      for (const d of list) {
-        if (left <= keep) break;
-        if (clashes(d)) continue;
-        let g = byGroup.get(d.group);
-        if (g && (g.lock || g.extras.length >= cap || g.extras.some((e) => e.id === d.id))) continue;
-        if (!g) {
-          g = { group: d.group, name: d.groupName, task: s.kinds.count ? (bases.get(d.group) ?? null) : null, steps: [], extras: [], lock: false };
+      let room = need - dropCount;
+      for (const t of goals) {
+        if (room <= 0) break;
+        const steps = t.kind === 'feat' ? [] : ladder(t, s.steps, ladderTop(s, t.level) * (t.pvp ? PVP_TOP : 1), rand, partyFor(t, s)).slice(0, room);
+        if (t.kind !== 'feat' && !steps.length) continue;
+        const g: LadderGroup = { group: t.group, name: t.groupName, task: t.kind === 'feat' ? null : t, steps, extras: t.kind === 'feat' ? [t] : [], lock: false };
+        const had = byGroup.get(t.group);
+        if (had && early.delete(had)) Object.assign(had, { task: g.task ?? had.task, steps, extras: [...g.extras, ...had.extras] });
+        else {
           groups.push(g);
           byGroup.set(g.group, g);
         }
-        g.extras.push(d);
-        dealt.add(d.id);
-        for (const id of d.covers ?? []) covered.add(id);
-        left--;
+        room -= groupSize(g);
       }
-    };
-    give(drops, DROPS_PER_GROUP[0], petCount);
-    // A boss's own pet comes on top of its big drop, never instead of it.
-    const beside = (t: PoolTask) => !anyOf(t) && !!byGroup.get(t.group)?.extras.length;
-    const pets = [...likely.filter(anyOf), ...likely.filter(beside), ...likely.filter((t) => !anyOf(t) && !beside(t))];
-    give(pets, DROPS_PER_GROUP[1], Math.max(0, left - petCount));
-    for (const cap of DROPS_PER_GROUP) give(drops, cap);
-    // Still short: longer ladders before giving the tiles to an easier level.
-    for (let grew = true; left > 0 && grew; ) {
-      grew = false;
-      for (const g of groups) {
-        if (left <= 0) break;
-        if (g.lock || g.task?.level !== level || g.steps.length > s.steps) continue;
-        const n = nextStep(g, s);
-        if (n == null) continue;
-        g.steps.push(n);
-        left--;
-        grew = true;
+
+      let left = dropCount + Math.max(0, room);
+      const give = (list: readonly PoolTask[], cap: number, keep = 0) => {
+        for (const d of list) {
+          if (left <= keep) break;
+          if (clashes(d)) continue;
+          let g = byGroup.get(d.group);
+          if (g && (g.lock || g.extras.length >= cap || g.extras.some((e) => e.id === d.id))) continue;
+          if (!g) {
+            g = { group: d.group, name: d.groupName, task: bases.get(d.group) ?? null, steps: [], extras: [], lock: false };
+            groups.push(g);
+            byGroup.set(g.group, g);
+          }
+          g.extras.push(d);
+          dealt.add(d.id);
+          for (const id of d.covers ?? []) covered.add(id);
+          left--;
+        }
+      };
+      give(drops, DROPS_PER_GROUP[0], petCount);
+      // A boss's own pet comes on top of its big drop, never instead of it.
+      const beside = (t: PoolTask) => !anyOf(t) && !!byGroup.get(t.group)?.extras.length;
+      const pets = [...likely.filter(anyOf), ...likely.filter(beside), ...likely.filter((t) => !anyOf(t) && !beside(t))];
+      give(pets, DROPS_PER_GROUP[1], Math.max(0, left - petCount));
+      for (const cap of DROPS_PER_GROUP) give(drops, cap);
+      // Still short: longer ladders before giving the tiles to an easier level.
+      for (let grew = true; left > 0 && grew; ) {
+        grew = false;
+        for (const g of groups) {
+          if (left <= 0) break;
+          if (g.lock || g.task?.level !== level || !mine(g.task) || g.steps.length > s.steps) continue;
+          const n = nextStep(g, s);
+          if (n == null) continue;
+          g.steps.push(n);
+          left--;
+          grew = true;
+        }
       }
+      carry = Math.max(0, left);
     }
-    carry = Math.max(0, left);
+    return carry;
+  };
+
+  // The kinds with a number of their own first. The tiers say where theirs come from, as far as they go.
+  const fixed = (t: PoolTask) => s.amounts?.[areaOf(t)] != null;
+  const countOf = (mine: (t: PoolTask) => boolean, level?: number) =>
+    groups.reduce((a, g) => a + (g.task && mine(g.task) && (!level || g.task.level === level) ? g.steps.length : 0) + g.extras.filter((e) => mine(e) && (!level || e.level === level)).length, 0);
+  for (const { key } of AREAS) {
+    const n = Math.min(s.amounts?.[key] ?? 0, total - countOf((t) => fixed(t) && areaOf(t) !== key));
+    if (n <= 0) continue;
+    const mine = (t: PoolTask) => areaOf(t) === key;
+    const room = s.perLevel.map((_, i) => {
+      const at = pool.filter((t) => t.level === i + 1 && mine(t) && allowed(t));
+      return at.reduce((a, t) => a + (t.kind === 'count' || t.kind === 'xp' ? s.steps : 1), 0);
+    });
+    round(spread(n, s.perLevel, room), mine, key === 'drops' || key === 'pets' ? 1 : 0);
   }
-  let short = carry;
+  // What they left of each tier is for the rest, and so is anything a kind ran out of.
+  const levels = s.perLevel.map((n, i) => Math.max(0, n - countOf(fixed, i + 1)));
+  const auto = (key: Area) => s.amounts?.[key] == null;
+  let short = round(spread(Math.max(0, total - countOf(fixed)), levels, levels.map(() => Infinity)), (t) => !fixed(t), auto('drops') ? DROP_SHARE : auto('pets') ? DROP_SHARE * PET_SHARE : 0);
 
   const cap = shareCap(total);
+  // A number the host chose stands, whatever share of the points it comes to.
+  const stays = (g: LadderGroup) => g.lock || (!!g.task && g.steps.length > 0 && fixed(g.task)) || g.extras.some(fixed);
   const pay = dropPay(s);
   for (let q = 0; q < 200; q++) {
     const sum = groups.reduce((a, g) => a + groupPoints(g, pay), 0);
-    const top = groups.filter((g) => !g.lock).sort((a, b) => groupPoints(b, pay) - groupPoints(a, pay))[0];
+    const top = groups.filter((g) => !stays(g)).sort((a, b) => groupPoints(b, pay) - groupPoints(a, pay))[0];
     if (!top || groupPoints(top, pay) <= cap * sum) break;
     const rungs = rungsOf(top);
     const dearest = top.extras.reduce((m, e, i) => (m < 0 || extraPoints(e, pay) > extraPoints(top.extras[m], pay) ? i : m), -1);
     if (dearest >= 0 && extraPoints(top.extras[dearest], pay) >= (rungs[rungs.length - 1]?.points ?? 0)) top.extras.splice(dearest, 1);
     else top.steps.pop();
     if (!groupSize(top)) groups.splice(groups.indexOf(top), 1);
-    const heir = shuffled(groups.filter((g) => g !== top && !g.lock && groupPoints(g, pay) < cap * sum * 0.5), rand)
+    const heir = shuffled(groups.filter((g) => g !== top && !stays(g) && groupPoints(g, pay) < cap * sum * 0.5), rand)
       .sort((a, b) => a.steps.length - b.steps.length)
       .find((g) => nextStep(g, s) != null);
     if (heir) heir.steps.push(nextStep(heir, s)!);

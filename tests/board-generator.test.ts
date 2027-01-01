@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
 import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, leastOf, lineHours, MUCHES, searchTasks, shortFor, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
+import { AREAS, areaOf, type Area } from '../src/lib/boardGen/areas';
 import { DRAWS, isOff, type DrawKey } from '../src/lib/boardGen/draws';
 import { dealLadders, dropPay, extraPoints, groupPoints, groupSize, huntHours, levelSplit, pacedPool, partyFor, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { huntSets, SET_ITEMS } from '../src/lib/boardGen/sets';
@@ -244,7 +245,7 @@ test('a swap is as hard, as long, and new to the board', () => {
 });
 
 const hunt = (o: Partial<LadderSettings> = {}, count = 250): LadderSettings => ({
-  days: 14, team: 10, pace: 'regular', steps: 3, perLevel: levelSplit('mid', count), kinds: { count: true, xp: true, feat: true, drop: true }, out: [], taken: [], ...o,
+  days: 14, team: 10, pace: 'regular', steps: 3, perLevel: levelSplit('mid', count), out: [], taken: [], ...o,
 });
 
 test('a Point Hunt reaches its size, and no boss holds too much of it', () => {
@@ -772,4 +773,39 @@ test('the raid team a host picks sets where raid ladders start and drops tiles t
   assert.ok(!duos.has('idea:tob-trio') && !duos.has('idea:raid-mates'));
   const first = (x: typeof s) => seeds.slice(0, 12).map((seed) => dealLadders({ pool: p, settings: x, seed }).groups.find((g) => g.group === 'tombsOfAmascut')!.steps[0]);
   assert.ok(Math.min(...first(full)) >= 8 && first(s).every((n) => n >= 3), 'the first step is one full raid');
+});
+
+test('pay goes by the time each player spends: laps like XP, and a clear in company under one alone', () => {
+  const s = hunt({ days: 14, team: 30, pace: 'sweaty' });
+  const pay = (id: string, n: number, raidTeam?: number) => pointsOf(deal(pacedPool(pool, 'sweaty', { ...s, raidTeam }).find((t) => t.id === id)!, n));
+  assert.ok(pay('idea:lap-Prifddinas Agility Course', 2000) >= pay('kc:theatreOfBlood', 75) * 1.25, '2,000 Prifddinas laps over 75 Theatres');
+  const sizes = [1, 2, 3, 5, undefined].map((n) => pay('kc:chambersOfXeric', 100, n));
+  assert.deepEqual([...sizes].sort((a, b) => b - a), sizes, 'never more for a bigger team');
+  assert.ok(sizes[4] >= sizes[0] * 0.7, 'and never cut by the whole party: everyone in it still spends the time');
+  assert.equal(pay('idea:toa-solo', 20), pay('idea:toa-solo', 20, 1));
+});
+
+test('a kind with a number gets that number, and the rest share what is left', () => {
+  const s = hunt({ days: 14, team: 30, pace: 'sweaty', steps: 4, perLevel: levelSplit('hard', 300) });
+  const p = pacedPool(huntPool, s.pace, s);
+  const deals = (amounts: Partial<Record<Area, number>>, seed: number) => {
+    const { groups, short } = dealLadders({ pool: p, settings: { ...s, amounts }, seed });
+    const by = Object.fromEntries(AREAS.map((a) => [a.key, 0])) as Record<Area, number>;
+    for (const g of groups) {
+      if (g.task) by[areaOf(g.task)] += g.steps.length;
+      for (const t of g.extras) by[areaOf(t)]++;
+    }
+    assert.equal(new Set(groups.map((g) => g.group)).size, groups.length, 'one entry to a group');
+    return { by, short, size: groups.reduce((a, g) => a + groupSize(g), 0) };
+  };
+  const asks: Partial<Record<Area, number>>[] = [{ xp: 60 }, { raids: 20 }, { training: 30, xp: 20 }, { drops: 100, pets: 5 }, { drops: 0, pets: 0 }, { bosses: 150, clues: 0, rest: 0 }, { pets: 0, feats: 3 }, { pets: 10 }, { xp: 0, training: 0 }];
+  for (const amounts of asks) for (const seed of seeds.slice(0, 5)) {
+    const { by, short, size } = deals(amounts, seed);
+    for (const [k, n] of Object.entries(amounts)) assert.equal(by[k as Area], n, `${JSON.stringify(amounts)}, seed ${seed}: ${k}`);
+    assert.ok(short <= 3 && size + short === 300, `${JSON.stringify(amounts)}, seed ${seed}: ${size} tiles, ${short} short`);
+  }
+  const small = dealLadders({ pool: huntPool, settings: { ...hunt({}, 300), amounts: { pets: 10 } }, seed: 2 }).groups;
+  assert.equal(small.flatMap((g) => g.extras).filter((t) => t.style === 'pet').length, 10, 'a small team gets the pets its host asked for, long shots and all');
+  const lots = deals({ clues: 280, rest: 30 }, 3);
+  assert.ok(lots.by.clues < 100 && lots.by.rest === 30 && lots.size >= 290, 'what a kind runs out of goes to the others');
 });
