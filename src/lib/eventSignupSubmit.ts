@@ -4,6 +4,7 @@ import { characterState, mayJoinWith } from '@/lib/characterState';
 import { isEventOver } from '@/lib/eventLock';
 import { accountCap } from '@/lib/accountCap';
 import { db } from '@/db';
+import { entryOf } from '@/lib/eventVisibility';
 import { eventSignups, events, signupFees, teamInvites, teams } from '@/db/schema';
 import { seatPicks, signupSeatsFor } from '@/lib/eventSeats';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
@@ -141,6 +142,10 @@ export async function submitEventSignup(session: SignupSession, id: number, body
 
   // One of their characters that isn't in a clan running this (lib/eventSeats otherCharactersFor).
   if (selectedIds.some((cid) => cid <= 0)) {
+    // The host's no is to the person, not to one of their characters.
+    if (existingRows.some((r) => r.status === 'rejected')) {
+      return NextResponse.json({ error: 'The host turned down your sign-up. Ask them before signing up with another character.' }, { status: 403 });
+    }
     const seated = session.playerId == null ? null : await seatPicks(event, session.playerId, selectedIds);
     if (!seated) return NextResponse.json({ error: 'Account not linked to your user' }, { status: 403 });
     selectedIds = seated;
@@ -172,7 +177,12 @@ export async function submitEventSignup(session: SignupSession, id: number, body
   // "STRAIGHT IN" (events.signups_auto_approve, lib/joinFlow): the host chose to skip the OK, so a new
   // sign-up is approved as it is made and placed like an invited one. A held character still waits:
   // straight in never seats somebody staff have not vouched for.
-  const straightIn = !!event.signupsAutoApprove && !held;
+  // So does a guest character of somebody already in, where the event asks about every outsider.
+  const asksFirst =
+    entryOf(event.entry) === 'approval' &&
+    selectedIds.some((cid) => accountById.get(cid)?.kind === 'event') &&
+    myAccounts.some((a) => a.kind !== 'event');
+  const straightIn = !!event.signupsAutoApprove && !held && !asksFirst;
 
   // Deselected accounts (previously signed up, now unchecked) get withdrawn — but only when their fee
   // is untouched. A paid fee means money changed hands, so it needs an admin (mirrors DELETE). Check

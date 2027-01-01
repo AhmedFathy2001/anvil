@@ -9,7 +9,7 @@
 //
 // An EVENT player's seat (lib/eventPlayers) counts for its own event only.
 
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanRoster, eventCohosts, events, hosts } from '@/db/schema';
@@ -117,10 +117,21 @@ export async function otherCharactersFor(
   ]);
   if (!row || row.practice || !host || clanKindOf(host.kind) !== 'clan' || host.guestPolicy === 'closed' || seatsEventPlayers(host, row)) return [];
   const seated = new Set(seats.map((s) => s.accountId));
+  // Staff's no to one character stands: a clan seat they ended, or a place in this event that was closed.
+  const ended = new Set(
+    (
+      await db
+        .select({ accountId: clanRoster.accountId, kind: clanRoster.kind, eventId: clanRoster.eventId, source: clanRoster.source })
+        .from(clanRoster)
+        .where(and(eq(clanRoster.clanId, event.clanId), eq(clanRoster.playerId, playerId), isNotNull(clanRoster.leftAt)))
+    )
+      .filter((s) => (s.kind === 'event' ? s.eventId === event.id : s.source === 'manual' || s.source === 'admin'))
+      .map((s) => s.accountId),
+  );
   // clan-scope: global -- the subject is a PERSON, whose characters span clans by design; scoped to their own.
   const mine = await db.select().from(accounts).where(eq(accounts.playerId, playerId)).orderBy(desc(accounts.isPrimary), accounts.rsn);
   return mine
-    .filter((a) => !seated.has(a.id) && ['verified', 'passed-awaiting-review'].includes(characterState(a) ?? ''))
+    .filter((a) => !seated.has(a.id) && !ended.has(a.id) && ['verified', 'passed-awaiting-review'].includes(characterState(a) ?? ''))
     .map((a) => ({
       id: -a.id,
       accountId: a.id,

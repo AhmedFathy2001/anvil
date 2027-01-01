@@ -187,6 +187,24 @@ test('somebody in one of the clans can sign up with a character that isn’t, as
   assert.equal((await submitEventSignup(me, E, { clanMemberIds: [-acc['Many Alt']], requestedTeamId: team['Rival team'] })).status, 200);
   assert.equal((await db.select().from(s.eventSignups).where(eq(s.eventSignups.userId, u.id))).length, 1);
 
+  // An event that asks about every outsider still asks, where members go straight in.
+  await db.update(s.events).set({ signupsAutoApprove: true, entry: 'approval' }).where(eq(s.events.id, E));
+  assert.equal((await submitEventSignup(me, E, { clanMemberIds: [seatRow.id], requestedTeamId: team['Rival team'] })).status, 200);
+  assert.equal((await signupOf('Many'))!.status, 'pending');
+  await db.update(s.events).set({ signupsAutoApprove: false, entry: 'open' }).where(eq(s.events.id, E));
+
+  // Turned down with one character: another is not a way round it.
+  await db.update(s.eventSignups).set({ status: 'rejected' }).where(eq(s.eventSignups.id, row.id));
+  assert.equal((await submitEventSignup(me, E, { clanMemberIds: [-acc['Many Alt']] })).status, 403);
+
+  // Staff closed its place in the event, or ended its seat in the clan: not offered.
+  await db.update(s.clanMemberships).set({ leftAt: now }).where(eq(s.clanMemberships.id, seatRow.id));
+  assert.deepEqual(await otherCharactersFor(event, p.id, seats), []);
+  await db.update(s.clanMemberships).set({ kind: 'guest', eventId: null, source: 'manual' }).where(eq(s.clanMemberships.id, seatRow.id));
+  assert.deepEqual(await otherCharactersFor(event, p.id, seats), []);
+  await db.update(s.clanMemberships).set({ source: 'application' }).where(eq(s.clanMemberships.id, seatRow.id));
+  assert.equal((await otherCharactersFor(event, p.id, seats)).length, 1, 'a visit that lapsed by itself is no answer');
+
   // A clan that takes no guests offers none.
   await db.update(s.hosts).set({ guestPolicy: 'closed' }).where(eq(s.hosts.id, host));
   assert.deepEqual(await otherCharactersFor(event, p.id, seats), []);
