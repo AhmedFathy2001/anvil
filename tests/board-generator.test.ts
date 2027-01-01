@@ -740,7 +740,7 @@ test('any one kind can be kept off a hunt or a board, and the list still fills',
 
 test('Last Man Standing, player kills and the log are switches of their own', () => {
   const keys = (id: string) => DRAWS.filter((d) => d.is(find(id))).map((d) => d.key);
-  assert.deepEqual(['idea:lms', 'idea:pk', 'idea:log', 'idea:ca-elite', 'idea:tob-duo', 'idea:toa-solo'].map(keys), [['lms'], ['wild', 'pk'], ['log'], ['ca'], ['raids', 'party'], ['raids', 'party']]);
+  assert.deepEqual(['idea:lms', 'idea:pk', 'idea:log', 'idea:ca-elite', 'idea:tob-duo', 'idea:toa-solo'].map(keys), [['lms'], ['wild', 'pk'], ['log'], ['ca'], ['raids', 'small'], ['raids', 'solo']]);
   assert.ok(isOff(find('idea:pk')) && !isOff(find('idea:log')), 'the public page only leaves player kills off');
 });
 
@@ -748,4 +748,28 @@ test('with sets off, a build comes back as single drops', () => {
   const off: DrawKey[] = ['pk', 'sets'];
   const s = hunt({ days: 30, team: 30, pace: 'sweaty', steps: 5, perLevel: levelSplit('hard', 300), off });
   assert.ok(seeds.some((seed) => dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed }).groups.some((g) => g.extras.some((t) => t.kind === 'drop'))));
+});
+
+test('solo, duo and trio, and big raid tiles are switched off apart', () => {
+  const raidTiles = (key: DrawKey) => huntPool.filter((t) => t.mix === 'raids' && DRAWS.find((d) => d.key === key)!.is(t)).map((t) => t.id).sort();
+  assert.deepEqual(raidTiles('solo'), ['idea:cm-solo', 'idea:cox-solo-clean', 'idea:toa-solo']);
+  assert.deepEqual(raidTiles('small'), ['idea:tob-duo', 'idea:tob-trio']);
+  assert.deepEqual(raidTiles('party'), ['idea:cox-big', 'idea:raid-mates', 'idea:tfa-big']);
+});
+
+test('the raid team a host picks sets where raid ladders start and drops tiles that need more', () => {
+  const s = hunt({ days: 30, team: 40, pace: 'sweaty', steps: 4, perLevel: levelSplit('hard', 300), raidTeam: 3 });
+  const full = { ...s, raidTeam: undefined };
+  const p = pacedPool(huntPool, s.pace);
+  assert.deepEqual(['kc:tombsOfAmascut', 'kc:chambersOfXeric', 'idea:tob-duo'].map((id) => partyFor(find(id), s)), [3, 3, 2]);
+  assert.equal(partyFor(find('kc:nex'), s), partyFor(find('kc:nex'), full), 'Nex is a mass whatever the raids are');
+  const seen = (x: typeof s) => new Set(seeds.slice(0, 12).flatMap((seed) => dealLadders({ pool: p, settings: x, seed }).groups.flatMap((g) => (g.task ? [g.task.id] : []))));
+  const needFive = ['idea:cox-big', 'idea:tfa-big'];
+  const trios = seen(s);
+  assert.ok(needFive.every((id) => !trios.has(id)), 'five or more inside is too many for a trio');
+  assert.ok(needFive.some((id) => seen(full).has(id)), 'and comes up with full teams');
+  const duos = seen({ ...s, raidTeam: 2 });
+  assert.ok(!duos.has('idea:tob-trio') && !duos.has('idea:raid-mates'));
+  const first = (x: typeof s) => seeds.slice(0, 12).map((seed) => dealLadders({ pool: p, settings: x, seed }).groups.find((g) => g.group === 'tombsOfAmascut')!.steps[0]);
+  assert.ok(Math.min(...first(full)) >= 8 && first(s).every((n) => n >= 3), 'the first step is one full raid');
 });

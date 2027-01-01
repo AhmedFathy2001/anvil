@@ -201,6 +201,9 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
         <Field label="Steps per ladder">
           <Seg label="Steps per ladder" value={settings.steps} options={[[1, '1'], [2, '2'], [3, '3'], [4, '4']]} onChange={(steps) => change({ steps })} />
         </Field>
+        <Field label="Players in each raid">
+          <Seg label="Players in each raid" value={settings.raidTeam ?? 0} options={[[0, 'Full team'], [5, '5'], [4, '4'], [3, '3'], [2, '2'], [1, 'Solo']]} onChange={(n) => change({ raidTeam: n || undefined })} />
+        </Field>
         <Field label="What's on it">
           <div className="flex flex-wrap gap-1.5">
             {LADDER_KINDS.map((k) => {
