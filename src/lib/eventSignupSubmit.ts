@@ -5,7 +5,7 @@ import { isEventOver } from '@/lib/eventLock';
 import { accountCap } from '@/lib/accountCap';
 import { db } from '@/db';
 import { eventSignups, events, signupFees, teamInvites, teams } from '@/db/schema';
-import { signupSeatsFor } from '@/lib/eventSeats';
+import { seatPicks, signupSeatsFor } from '@/lib/eventSeats';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { generatePlayerToken } from '@/lib/auth';
 import { parseProfile, sanitizeProfile, serializeProfile, signupWindowState, signupEditState } from '@/lib/signup';
@@ -30,7 +30,7 @@ import { friendsHostOfEvent, friendsJoinCheck, withHostEventRoom } from '@/lib/f
 
 export type SignupBody = {
   clanMemberId?: number;      // legacy single-account form (still accepted)
-  clanMemberIds?: number[];   // multi-account selection (up to event.maxAccountsPerPerson)
+  clanMemberIds?: number[];   // multi-account selection (up to event.maxAccountsPerPerson); minus an account id = a character with no seat here yet
   profile?: Record<string, unknown>;
   inviteToken?: string;       // arrived through a team's invite link (lib/teamInvites)
   requestedTeamId?: number | null; // team-choice events: the team they're asking to join
@@ -49,7 +49,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
     : typeof body?.clanMemberId === 'number'
       ? [body!.clanMemberId]
       : [];
-  const selectedIds = [...new Set(rawIds.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)))];
+  let selectedIds = [...new Set(rawIds.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)))];
   if (selectedIds.length === 0) {
     return NextResponse.json({ error: 'Select at least one account' }, { status: 400 });
   }
@@ -137,6 +137,13 @@ export async function submitEventSignup(session: SignupSession, id: number, body
       return NextResponse.json({ error: 'That invite is for a team that no longer exists.' }, { status: 403 });
     }
     invite = row!;
+  }
+
+  // One of their characters that isn't in a clan running this (lib/eventSeats otherCharactersFor).
+  if (selectedIds.some((cid) => cid <= 0)) {
+    const seated = session.playerId == null ? null : await seatPicks(event, session.playerId, selectedIds);
+    if (!seated) return NextResponse.json({ error: 'Account not linked to your user' }, { status: 403 });
+    selectedIds = seated;
   }
 
   // Confirm every chosen account belongs to this user, is verified, and still in a clan running

@@ -143,3 +143,58 @@ test('the other side’s captain neither sees nor approves guests asking for the
   assert.match((await yes.json()).error, /own staff approve/);
   assert.equal((await signupOf('Drifter'))?.status, 'pending');
 });
+
+test('somebody in one of the clans can sign up with a character that isn’t, as a guest of this event alone', async () => {
+  const { submitEventSignup } = await import('../src/lib/eventSignupSubmit.ts');
+  const { otherCharactersFor, signupSeatsFor } = await import('../src/lib/eventSeats.ts');
+  const [host, rival] = [(await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'host') }))!.id, (await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'rival') }))!.id];
+  const [away] = await db.insert(s.hosts).values({ slug: 'away', name: 'Away', status: 'active' }).returning();
+  const [p] = await db.insert(s.players).values({ displayName: 'Many' }).returning();
+  const [u] = await db.insert(s.users).values({ displayName: 'Many', discordId: 'd-Many', playerId: p.id, pluginTokenHash: createHash('sha256').update('tok-Many').digest('hex') }).returning();
+  const now = new Date().toISOString();
+  const acc: Record<string, number> = {};
+  for (const [rsn, isPrimary, clan, kind, method] of [['Many Main', 1, rival, 'member', 'plugin'], ['Many Alt', 0, away.id, 'member', 'plugin'], ['Many Claim', 0, null, null, 'manual']] as const) {
+    const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn, rsnNormalized: rsn.toLowerCase(), isPrimary, claimedAt: now, verifiedAt: method === 'manual' ? null : now, provisional: method === 'manual' ? 1 : 0, verificationMethod: method }).returning();
+    if (clan) await db.insert(s.clanMemberships).values({ clanId: clan, accountId: a.id, kind });
+    acc[rsn] = a.id;
+  }
+  // A guest seat in the co-host is not a place in the event either, and hid the character before.
+  await db.insert(s.clanMemberships).values({ clanId: rival, accountId: acc['Many Alt'], kind: 'guest' });
+  await db.update(s.events).set({ maxAccountsPerPerson: 1, signupsAutoApprove: false }).where(eq(s.events.id, E));
+  const event = { id: E, clanId: host };
+  const seats = await signupSeatsFor(event, p.id);
+  assert.deepEqual(seats.map((x) => x.rsn), ['Many Main']);
+  assert.deepEqual((await otherCharactersFor(event, p.id, seats)).map((o) => o.rsn), ['Many Alt'], 'an unproven claim is not offered');
+  assert.deepEqual(await otherCharactersFor(event, p.id, []), [], 'somebody with no seat of their own goes through the door');
+
+  user.Many = u.id;
+  const f = await form('Many');
+  assert.match(f, /Many Alt \(guest\)/);
+
+  const me = { userId: u.id, playerId: p.id };
+  assert.equal((await submitEventSignup(me, E, { clanMemberIds: [-acc['Many Claim']] })).status, 403);
+  const [drifter] = await db.select().from(s.accounts).where(eq(s.accounts.rsn, 'Drifter'));
+  assert.equal((await submitEventSignup(me, E, { clanMemberIds: [-drifter.id] })).status, 403, 'somebody else’s character');
+
+  const res = await submitEventSignup(me, E, { clanMemberIds: [-acc['Many Alt']], requestedTeamId: team['Rival team'] });
+  assert.equal(res.status, 200, await res.clone().text());
+  const row = (await signupOf('Many'))!;
+  const seatRow = (await db.query.clanMemberships.findFirst({ where: eq(s.clanMemberships.id, row.clanMemberId!) }))!;
+  assert.deepEqual([seatRow.kind, seatRow.eventId, seatRow.clanId, seatRow.accountId], ['event', E, host, acc['Many Alt']], 'a seat for this event, not on the clan’s lists');
+  assert.equal(row.requestedTeamId, team['Rival team']);
+
+  // Sent again with the id the page had before: the same seat, no second sign-up.
+  assert.equal((await submitEventSignup(me, E, { clanMemberIds: [-acc['Many Alt']], requestedTeamId: team['Rival team'] })).status, 200);
+  assert.equal((await db.select().from(s.eventSignups).where(eq(s.eventSignups.userId, u.id))).length, 1);
+
+  // A clan that takes no guests offers none.
+  await db.update(s.hosts).set({ guestPolicy: 'closed' }).where(eq(s.hosts.id, host));
+  assert.deepEqual(await otherCharactersFor(event, p.id, seats), []);
+  await db.update(s.hosts).set({ guestPolicy: 'approval' }).where(eq(s.hosts.id, host));
+});
+
+test('with one character the panel sends no account, and it signs up with that one', async () => {
+  const back = async (_r: unknown, a: unknown) => ({ ui: { t: 'text', text: JSON.stringify(a) } }) as never;
+  const out = JSON.stringify(await panel.bingoSignupAct(req('Homer'), { event: String(E) }, {}, back));
+  assert.doesNotMatch(out, /Pick the account/);
+});
