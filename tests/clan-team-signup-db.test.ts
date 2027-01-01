@@ -202,6 +202,9 @@ test('somebody in one of the clans can sign up with a character that isn’t, as
   assert.equal((await signupOf('Many'))!.status, 'rejected', 'withdrawing doesn’t wipe the host’s no');
   await db.update(s.events).set({ signupsAutoApprove: true }).where(eq(s.events.id, E));
   assert.equal((await submitEventSignup(me, E, { clanMemberIds: [seats[0].id] })).status, 200);
+  await db.insert(s.teamInvites).values({ token: 'g5d4udvb42ax2n7y', teamId: team['Rival team'], eventId: E }).onConflictDoNothing();
+  assert.equal((await submitEventSignup(me, E, { clanMemberIds: [seats[0].id], inviteToken: 'g5d4udvb42ax2n7y' })).status, 200);
+  assert.equal((await submitEventSignup(me, E, { clanMemberIds: [seatRow.id], inviteToken: 'g5d4udvb42ax2n7y' })).status, 403, 'a team’s link is no way round it either');
   const both = await db.select().from(s.eventSignups).where(eq(s.eventSignups.userId, u.id));
   assert.deepEqual(both.map((x) => x.status).sort(), ['pending', 'rejected'], 'their clan character may ask again, and the host still decides');
   await db.update(s.events).set({ signupsAutoApprove: false }).where(eq(s.events.id, E));

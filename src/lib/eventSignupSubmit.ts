@@ -4,7 +4,7 @@ import { characterState, mayJoinWith } from '@/lib/characterState';
 import { isEventOver } from '@/lib/eventLock';
 import { accountCap } from '@/lib/accountCap';
 import { db } from '@/db';
-import { invitedToEvent } from '@/lib/eventAccess';
+import { invitedByName } from '@/lib/eventAccess';
 import { entryOf } from '@/lib/eventVisibility';
 import { eventSignups, events, signupFees, teamInvites, teams } from '@/db/schema';
 import { seatPicks, signupSeatsFor } from '@/lib/eventSeats';
@@ -147,7 +147,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
 
   // One of their characters that isn't in a clan running this (lib/eventSeats otherCharactersFor).
   if (selectedIds.some((cid) => cid <= 0)) {
-    if (turnedDown && !invite) return NextResponse.json({ error: TURNED_DOWN }, { status: 403 });
+    if (turnedDown) return NextResponse.json({ error: TURNED_DOWN }, { status: 403 });
     const seated = session.playerId == null ? null : await seatPicks(event, session.playerId, selectedIds);
     if (!seated) return NextResponse.json({ error: 'Account not linked to your user' }, { status: 403 });
     selectedIds = seated;
@@ -162,8 +162,10 @@ export async function submitEventSignup(session: SignupSession, id: number, body
     if (!acc) {
       return NextResponse.json({ error: 'Account not linked to your user' }, { status: 403 });
     }
-    // A seat of this event alone is no second try; a character in one of the clans may ask again below.
-    if (turnedDown && !invite && acc.kind === 'event' && !existingRows.some((r) => r.clanMemberId === cid)) {
+    // The character they were turned down with, or a seat of this event alone, is no second try. Another
+    // character in one of the clans may ask again, and waits for the host below.
+    const before = existingRows.find((r) => r.clanMemberId === cid);
+    if (turnedDown && (before ? before.status === 'rejected' : acc.kind === 'event')) {
       return NextResponse.json({ error: TURNED_DOWN }, { status: 403 });
     }
     if (!mayJoinWith(acc)) {
@@ -178,8 +180,9 @@ export async function submitEventSignup(session: SignupSession, id: number, body
   const held = selectedIds.some((cid) => characterState(accountById.get(cid)!) === 'awaiting-manual');
   // The invite's yes is not spent while they wait: it is remembered against the entry and used when
   // staff vouch (lib/heldEntries), so the person does not need the link a second time.
-  const heldInvite = held ? invite : null;
-  if (held) invite = null;
+  const heldInvite = held && !turnedDown ? invite : null;
+  // A team's link is a yes to whoever holds it, so it doesn't outrank the host's no to this person.
+  if (held || turnedDown) invite = null;
   // "STRAIGHT IN" (events.signups_auto_approve, lib/joinFlow): the host chose to skip the OK, so a new
   // sign-up is approved as it is made and placed like an invited one. A held character still waits:
   // straight in never seats somebody staff have not vouched for.
@@ -189,7 +192,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
     turnedDown ||
     (entryOf(event.entry) === 'approval' &&
       selectedIds.some((cid) => accountById.get(cid)?.kind === 'event') &&
-      !(session.playerId != null && (await invitedToEvent(id, session.playerId))));
+      !(session.playerId != null && (await invitedByName(id, session.playerId))));
   const straightIn = !!event.signupsAutoApprove && !held && !asksFirst;
 
   // Deselected accounts (previously signed up, now unchecked) get withdrawn — but only when their fee
