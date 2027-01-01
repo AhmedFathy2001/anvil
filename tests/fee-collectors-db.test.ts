@@ -120,6 +120,10 @@ test('a co-host that left hands its players’ fees back to the host', async () 
   await db.delete(s.eventCohosts).where(eq(s.eventCohosts.eventId, E));
   const row = (await db.query.eventSignups.findFirst({ where: eq(s.eventSignups.userId, who.Seated.user) }))!;
   assert.equal(await lib.feeClanOf({ event: await event(), playerId: who.Seated.player, signup: row }), host);
+  const waiting = (await db.query.eventSignups.findFirst({ where: eq(s.eventSignups.userId, who.Visitor.user) }))!;
+  for (const teamFormation of ['per_clan', 'draft']) {
+    assert.equal(await lib.feeClanOf({ event: { ...(await event()), teamFormation }, playerId: who.Visitor.player, signup: waiting }), host, `not on a team yet, ${teamFormation}`);
+  }
   await db.insert(s.eventCohosts).values({ eventId: E, clanId: rival, status: 'accepted' });
 });
 
@@ -146,7 +150,8 @@ test('through the route: the other clan’s staff can be named, the host’s can
 
   // Nobody's guest, no sign-up, an invited-only event: the address alone says nothing about the other clan.
   await db.update(s.events).set({ visibility: 'invited' }).where(eq(s.events.id, E));
-  assert.notEqual((await call('Outsider', 'GET', `?team=${rivalTeam}`)).json.clanName, 'Rival');
+  assert.equal((await call('Outsider', 'GET', `?team=${rivalTeam}`)).status, 404);
+  assert.equal((await call('Outsider', 'GET', `?team=${hostTeam}&invite=g5d4udvb42ax2n7y`)).json.clanName, 'Rival', 'a link answers for its own team only');
   const linked = await call('Outsider', 'GET', `?team=${rivalTeam}&invite=g5d4udvb42ax2n7y`);
   assert.equal(linked.json.clanName, 'Rival');
   assert.ok(linked.json.collectors.every((c: { discordUsername: string | null }) => c.discordUsername === null));

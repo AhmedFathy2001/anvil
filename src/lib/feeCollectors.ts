@@ -50,16 +50,15 @@ export async function feeClanOf(opts: {
   if (!teamCollectsOwnFees(event.cashPolicy)) return event.clanId;
   const signup = opts.signup && opts.signup.status !== 'withdrawn' && opts.signup.status !== 'rejected' ? opts.signup : null;
 
+  // A co-host that left before the start can leave its team and sign-ups behind. They pay the host.
+  const stillHere = async (clanId: number) => (clanId === event.clanId || (await onTheBoard(event.id, clanId)) ? clanId : event.clanId);
   const clanOfTeam = async (teamId: number | null | undefined): Promise<number | null> => {
     if (teamId == null) return null;
     const [team] = await db
       .select({ clanId: teams.clanId })
       .from(teams)
       .where(and(eq(teams.id, teamId), eq(teams.eventId, event.id)));
-    if (!team) return null;
-    const clanId = feeClanFor(event, team);
-    // A co-host that left before the start can leave its team behind, players and all. They pay the host.
-    return clanId === event.clanId || (await onTheBoard(event.id, clanId)) ? clanId : event.clanId;
+    return team ? stillHere(feeClanFor(event, team)) : null;
   };
 
   if (!signup) {
@@ -101,7 +100,7 @@ export async function feeClanOf(opts: {
   }
   const asked = await clanOfTeam(signup?.requestedTeamId);
   // Not on a team yet: the clan they entered from, the same reading as the settlement.
-  return asked ?? seat?.clanId ?? event.clanId;
+  return asked ?? (seat ? stillHere(seat.clanId) : event.clanId);
 }
 
 /** That clan's people who can take the money, treasurers first: collecting is their job. */

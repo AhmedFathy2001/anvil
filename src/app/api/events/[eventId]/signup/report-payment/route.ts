@@ -9,12 +9,11 @@ import { feeClanOf, feeCollectors } from '@/lib/feeCollectors';
 import { checkInvite, isWellFormedToken } from '@/lib/teamInvites';
 import { refusePractice } from '@/lib/practiceGuard';
 
-/** Whether this viewer may be told who collects for a team: they can see the event, or hold that team's link. */
-async function mayAskAbout(request: Request, eventId: number, teamId: number, token: string | null): Promise<boolean> {
-  if (await readableEventForRequest(request, eventId)) return true;
-  if (!isWellFormedToken(token)) return false;
+/** The team a link leads to, while it still works for this event, or null. */
+async function invitedTeamId(eventId: number, token: string | null): Promise<number | null> {
+  if (!isWellFormedToken(token)) return null;
   const invite = await db.query.teamInvites.findFirst({ where: eq(teamInvites.token, token!) });
-  return invite?.teamId === teamId && checkInvite(invite, { now: Date.now(), eventId, signupsOpen: true }).ok;
+  return invite && checkInvite(invite, { now: Date.now(), eventId, signupsOpen: true }).ok ? invite.teamId : null;
 }
 
 // Returns the list of staff who can collect fees, plus the authenticated user's
@@ -55,9 +54,18 @@ export async function GET(
     : null;
 
   // The form names the team being joined while there is no sign-up to read it from.
-  const query = new URL(request.url).searchParams;
-  const team = Number(query.get('team'));
-  const joining = !signup && Number.isInteger(team) && team > 0 && (await mayAskAbout(request, id, team, query.get('invite'))) ? team : null;
+  let joining: number | null = null;
+  if (!signup) {
+    const query = new URL(request.url).searchParams;
+    const team = Number(query.get('team'));
+    joining = Number.isInteger(team) && team > 0 ? team : null;
+    // No sign-up yet: they have to be able to see the event, or hold a team's link, which answers for
+    // that team alone. Otherwise the same 404 as an event that isn't there.
+    if (!(await readableEventForRequest(request, id))) {
+      joining = await invitedTeamId(id, query.get('invite'));
+      if (joining == null) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
+  }
   const clanId = await feeClanOf({
     event,
     playerId: session.playerId ?? null,
