@@ -9,12 +9,15 @@
 //
 // An EVENT player's seat (lib/eventPlayers) counts for its own event only.
 
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, eventCohosts, events } from '@/db/schema';
+import { accounts, clanRoster, eventCohosts, events, hosts } from '@/db/schema';
 import { isBannedFromClan } from '@/lib/clanBans';
+import { characterState } from '@/lib/characterState';
+import { clanKindOf, seatsEventPlayers } from '@/lib/creatorSpaces';
 import { needsOwnEventYes } from '@/lib/eventAccess';
+import { seatEventPlayer } from '@/lib/eventPlayers';
 import { rosterSeatOpensEventSql } from '@/lib/seatScope';
 
 /** The host, then every clan that accepted a co-host seat on this event. */
@@ -80,4 +83,78 @@ export async function signupSeatsFor(event: { id: number; clanId: number }, play
   }
   // Keep the query's order (primary first, then most recently verified).
   return seats.filter((s) => byAccount.get(s.accountId) === s);
+}
+
+export interface OtherCharacter {
+  /** Minus the account id: a character with no seat to name yet, told apart from the seats beside it. */
+  id: number;
+  accountId: number;
+  rsn: string;
+  isPrimary: number;
+  verifiedAt: string | null;
+  verificationMethod: string | null;
+  provisional: number;
+}
+
+/**
+ * The rest of this person's characters, for somebody who already has a seat that may enter: an alt in
+ * another clan, or in none. The clans running the event said yes to the person, and a ban would have
+ * left them no seats at all; picking one of these seats it for this event alone (`seatOtherCharacter`).
+ *
+ * Only proven characters, and only on a clan's own event that takes guests. A creator space, a streamed
+ * event and a friends host ask about each character themselves (lib/eventEntry).
+ */
+export async function otherCharactersFor(
+  event: { id: number; clanId: number },
+  playerId: number,
+  seats: { accountId: number }[],
+): Promise<OtherCharacter[]> {
+  if (seats.length === 0) return [];
+  const [row, host] = await Promise.all([
+    // clan-scope: global -- the event being signed up for, by its own id.
+    db.query.events.findFirst({ where: eq(events.id, event.id) }),
+    db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true, streaming: true, guestPolicy: true } }),
+  ]);
+  if (!row || row.practice || !host || clanKindOf(host.kind) !== 'clan' || host.guestPolicy === 'closed' || seatsEventPlayers(host, row)) return [];
+  const seated = new Set(seats.map((s) => s.accountId));
+  // Staff's no to one character stands: a clan seat they ended, or a place in this event that was closed.
+  const ended = new Set(
+    (
+      await db
+        .select({ accountId: clanRoster.accountId, kind: clanRoster.kind, eventId: clanRoster.eventId, source: clanRoster.source })
+        .from(clanRoster)
+        .where(and(eq(clanRoster.clanId, event.clanId), eq(clanRoster.playerId, playerId), isNotNull(clanRoster.leftAt)))
+    )
+      .filter((s) => (s.kind === 'event' ? s.eventId === event.id : s.source === 'manual' || s.source === 'admin'))
+      .map((s) => s.accountId),
+  );
+  // clan-scope: global -- the subject is a PERSON, whose characters span clans by design; scoped to their own.
+  const mine = await db.select().from(accounts).where(eq(accounts.playerId, playerId)).orderBy(desc(accounts.isPrimary), accounts.rsn);
+  return mine
+    .filter((a) => !seated.has(a.id) && !ended.has(a.id) && ['verified', 'passed-awaiting-review'].includes(characterState(a) ?? ''))
+    .map((a) => ({
+      id: -a.id,
+      accountId: a.id,
+      rsn: a.rsn,
+      isPrimary: a.isPrimary,
+      verifiedAt: a.verifiedAt,
+      verificationMethod: a.verificationMethod,
+      provisional: a.provisional,
+    }));
+}
+
+/**
+ * Turn picks from the sign-up form into seats: a seat id stays as it is, and one of the person's other
+ * characters gets a seat for this event alone, never a place on the clan's member or guest list. Null
+ * when a pick is neither.
+ */
+export async function seatPicks(event: { id: number; clanId: number }, playerId: number, picks: number[]): Promise<number[] | null> {
+  if (picks.every((id) => id > 0)) return picks;
+  const seats = await signupSeatsFor(event, playerId);
+  const others = await otherCharactersFor(event, playerId, seats);
+  const seatOf = (id: number) => seats.find((s) => s.accountId === -id)?.id;
+  if (picks.some((id) => id <= 0 && seatOf(id) == null && !others.some((o) => o.id === id))) return null;
+  const out: number[] = [];
+  for (const id of picks) out.push(id > 0 ? id : (seatOf(id) ?? (await seatEventPlayer({ clanId: event.clanId, eventId: event.id, accountId: -id }))));
+  return [...new Set(out)];
 }

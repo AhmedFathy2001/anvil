@@ -14,7 +14,7 @@ import { mayJoinWith } from '@/lib/characterState';
 import { loadQuestions } from '@/lib/clanEventQuestions';
 import { parseEventRules } from '@/lib/eventRules';
 import { eventForPluginRequest } from '@/lib/eventScope';
-import { signupSeatsFor } from '@/lib/eventSeats';
+import { otherCharactersFor, signupSeatsFor } from '@/lib/eventSeats';
 import { submitEventSignup, withdrawEventSignup, type SignupBody } from '@/lib/eventSignupSubmit';
 import { friendsHostOfEvent } from '@/lib/friendEvents';
 import { isPracticeEvent } from '@/lib/practiceScope';
@@ -186,7 +186,10 @@ export async function bingoSignupForm(request: Request, a: Args, error: string |
   if (!event) return { ui: card([...formHead(back, backLabel, 'Sign up', null), muted('That event isn’t here any more.', { wrap: true })]) };
   const me = await who(request);
   if (!me) return { ui: card([...formHead(back, backLabel, event.name, null), muted('Sign in to the plugin to sign up.', { wrap: true })]) };
-  const seats = me.playerId != null ? (await signupSeatsFor(event, me.playerId)).filter(mayJoinWith) : [];
+  const inClans = me.playerId != null ? (await signupSeatsFor(event, me.playerId)).filter(mayJoinWith) : [];
+  // Then their characters in none of the clans running this: they play as guests (lib/eventSeats).
+  const others = me.playerId != null ? await otherCharactersFor(event, me.playerId, inClans) : [];
+  const seats = [...inClans, ...others.map((o) => ({ id: o.id, accountId: o.accountId, clanId: event.clanId, rsn: `${o.rsn} (guest)` }))];
   if (!seats.length) return { ui: card([...formHead(back, backLabel, event.name, null), muted('Link a verified account in this clan to sign up.', { wrap: true })]) };
 
   const typed = hasTextInput(request);
@@ -208,7 +211,7 @@ export async function bingoSignupForm(request: Request, a: Args, error: string |
 
   // Which account(s). The character you're playing first; several when the host takes more than one.
   const member = await resolvePluginMember(request).catch(() => null);
-  const playing = seats.find((s) => s.accountId === member?.accountId)?.id;
+  const playing = inClans.find((s) => s.accountId === member?.accountId)?.id;
   const entered = new Set(live.map((r) => r.clanMemberId));
   const max = accountCap(event.maxAccountsPerPerson);
   if (seats.length === 1) parts.push(muted(`Signing up as ${seats[0].rsn}`, { wrap: CARD_W }));
@@ -248,7 +251,7 @@ export async function bingoSignupForm(request: Request, a: Args, error: string |
       parts.push(gap(4), muted(same ? `You’ll play for ${settled[0]!.name}, your clan’s team.` : `Each clan is a team: ${seats.map((s, i) => `${s.rsn} plays for ${settled[i]!.name}`).join(', ')}.`, { wrap: CARD_W }));
     } else if (sides.teams.length) {
       const guest = seats.find((s) => !sides.own.has(s.accountId))!;
-      const was = live[0]?.requestedTeamId ?? sides.byClan.get(guest.clanId)?.id;
+      const was = live[0]?.requestedTeamId ?? settled.find(Boolean)?.id ?? sides.byClan.get(guest.clanId)?.id;
       parts.push(gap(4), text('Team you’d like', 'white', { font: 'small' }), {
         t: 'input',
         name: 'team',
@@ -318,7 +321,7 @@ function hoursFrom(f: Args, key: string): HoursRange | undefined {
 
 /** The panel's fields as the site form's body (lib/eventSignupSubmit SignupBody). */
 function bodyFrom(f: Args, questions: SurveyQuestionView[]): NonNullable<SignupBody> {
-  const ids = Object.keys(f).filter((k) => /^acct_\d+$/.test(k) && f[k] === '1').map((k) => Number(k.slice(5)));
+  const ids = Object.keys(f).filter((k) => /^acct_-?\d+$/.test(k) && f[k] === '1').map((k) => Number(k.slice(5)));
   if (f.acct) ids.push(Number(f.acct));
   const keys = (prefix: string) => Object.keys(f).filter((k) => k.startsWith(`${prefix}_`) && f[k] === '1').map((k) => k.slice(prefix.length + 1));
   const profile: Record<string, unknown> = { bosses: keys('boss'), skills: keys('skill'), answers: answersFrom(questions, f) };
@@ -359,6 +362,11 @@ export async function bingoSignupAct(request: Request, a: Args, f: Args, home: (
   const checked = validateAnswers(questions, answersFrom(questions, f));
   if (!checked.ok) return bingoSignupForm(request, a, checked.error, f);
   const body = bodyFrom(f, questions);
+  if (!body.clanMemberIds?.length && me.playerId != null) {
+    // One character: the form only says its name, so it sends no account.
+    const seats = (await signupSeatsFor(event, me.playerId)).filter(mayJoinWith);
+    if (seats.length === 1 && !(await otherCharactersFor(event, me.playerId, seats)).length) body.clanMemberIds = [seats[0].id];
+  }
   if (!body.clanMemberIds?.length) return bingoSignupForm(request, a, 'Pick the account to sign up with.', f);
   // The answers live on one row of the person's (the primary's); the others carry '{}'.
   const rows = await db.query.eventSignups.findMany({ where: and(eq(eventSignups.eventId, eventId), eq(eventSignups.userId, me.userId), inArray(eventSignups.status, ['pending', 'approved'])) });

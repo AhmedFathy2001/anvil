@@ -76,6 +76,10 @@ interface Props {
     startDate: string | null;
   };
   myAccounts: MyAccount[];
+  /** Their characters in none of the clans running this (lib/eventSeats): picking one plays it as a guest. */
+  otherCharacters?: MyAccount[];
+  /** What a guest pays, where the board charges guests differently. */
+  guestFee?: number | null;
   /**
    * Whether this person has ANY character on Anvil, seated here or not. With no seat here, it tells
    * "link a character" (none at all) apart from "not on this clan's roster yet" (has some elsewhere).
@@ -246,6 +250,8 @@ export default function SignupForm({
   eventId,
   event,
   myAccounts,
+  otherCharacters = [],
+  guestFee = null,
   hasAnyCharacter = false,
   maxAccounts,
   signedUpMemberIds,
@@ -272,8 +278,11 @@ export default function SignupForm({
   const [requestedTeamId, setRequestedTeamId] = useState<number | null>(teamChoiceProp?.requestedTeamId ?? null);
   const { confirm } = useDialog();
   const verifiedAccounts = useMemo(
-    () => myAccounts.filter((a) => mayJoinWith(a)),
-    [myAccounts],
+    () => {
+      const seated = myAccounts.filter((a) => mayJoinWith(a));
+      return seated.length > 0 ? [...seated, ...otherCharacters] : seated;
+    },
+    [myAccounts, otherCharacters],
   );
 
   // Default selection: the accounts they're already signed up with → prefill-from-prior → first
@@ -295,11 +304,18 @@ export default function SignupForm({
   // Seated as a guest a moment ago (the page refreshed under this form): the character that just became
   // available must be the one picked, or the form says "Pick the RSN" about its only option.
   useEffect(() => {
-    setSelectedIds((prev) => (prev.size > 0 || initialSelected.length === 0 ? prev : new Set(initialSelected)));
-  }, [initialSelected]);
+    setSelectedIds((prev) => {
+      // A guest pick has a seat of its own once it is signed up, so its old id is gone from the list.
+      const kept = [...prev].filter((id) => verifiedAccounts.some((a) => a.id === id));
+      if (kept.length === prev.size && prev.size > 0) return prev;
+      return kept.length > 0 || initialSelected.length === 0 ? new Set(kept) : new Set(initialSelected);
+    });
+  }, [initialSelected, verifiedAccounts]);
 
   // Clan-team boards: the main character's clan settles the team, so there is nothing to ask a member.
   const leadId = verifiedAccounts.find((a) => selectedIds.has(a.id) && a.isPrimary === 1)?.id ?? [...selectedIds][0];
+  // What this pick would owe: a guest character pays the guest fee, where there is one.
+  const pickFee = leadId != null && leadId < 0 && guestFee != null ? guestFee : event.signupFee;
   const clanSide = leadId != null ? (clanSides?.[leadId] ?? null) : null;
   const teamChoice = teamChoiceProp?.mode === 'clan' && (clanSide || seatedTeam) ? null : teamChoiceProp;
 
@@ -735,7 +751,7 @@ export default function SignupForm({
         <div>
           <div className="text-text-muted uppercase tracking-wide">Sign-up fee</div>
           <div className="text-sm font-semibold text-gold mt-1">
-            {event.signupFee ? `${event.signupFee.toLocaleString()} gp` : 'Free'}
+            {pickFee ? `${pickFee.toLocaleString()} gp` : 'Free'}
           </div>
         </div>
         <div>
@@ -758,8 +774,8 @@ export default function SignupForm({
 
       {/* WHO TO PAY, BEFORE THEY COMMIT. The payment report below only exists once a sign-up does,
           so somebody deciding whether to enter used to see a price and no one to give it to. */}
-      {event.signupFee && !existingSignup ? (
-        <FeeWhoToPay eventId={eventId} teamId={inviteToUse?.teamId ?? clanSide?.id ?? requestedTeamId} inviteToken={inviteToUse?.token ?? null} amount={event.signupFee} creator={creator} />
+      {pickFee && !existingSignup ? (
+        <FeeWhoToPay eventId={eventId} teamId={inviteToUse?.teamId ?? clanSide?.id ?? requestedTeamId} inviteToken={inviteToUse?.token ?? null} amount={pickFee} creator={creator} />
       ) : null}
 
       {/* Per-account fee summary (multi-account 'per-account' fee mode — one fee per entered account). */}
@@ -834,6 +850,11 @@ export default function SignupForm({
                 {acct.isPrimary === 1 && (
                   <span className="text-[10px] uppercase tracking-wide bg-gold/20 text-gold px-1.5 py-0.5 rounded">
                     primary
+                  </span>
+                )}
+                {acct.id < 0 && (
+                  <span className="text-xs text-text-muted">
+                    plays as a guest{guestFee != null && guestFee !== event.signupFee ? `, fee ${guestFee.toLocaleString()} gp` : ''}
                   </span>
                 )}
                 {characterState(acct) === 'awaiting-manual' && (

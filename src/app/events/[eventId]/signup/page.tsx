@@ -6,7 +6,7 @@ import { inviteSignupWindow } from '@/lib/teamInvites';
 import { isEventOver } from '@/lib/eventLock';
 import { accountCap } from '@/lib/accountCap';
 import { requireEventForParticipantPage } from '@/lib/eventScope';
-import { signupSeatsFor } from '@/lib/eventSeats';
+import { otherCharactersFor, signupSeatsFor } from '@/lib/eventSeats';
 import EventApiHost from '@/components/EventApiHost';
 import { accounts, clanRoster, eventParticipants, eventSignups, events, signupFees, surveyQuestions, teamInvites, teams } from '@/db/schema';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -105,6 +105,8 @@ export default async function EventSignupPage({
   // a guest of another) saw that character listed once per seat: "Playing as … Denoverse, Denoverse".
   // On a co-hosted event an accepted co-host's seats count too (lib/eventSeats), one per character.
   const seatRows = session.playerId == null ? [] : await signupSeatsFor(event, session.playerId);
+  // Their characters outside the clans running this, offered after the ones that are in them.
+  const others = session.playerId == null ? [] : await otherCharactersFor(event, session.playerId, seatRows);
   const myAccounts = seatRows.map((a) => ({
         id: a.id,
         rsn: a.rsn,
@@ -142,7 +144,9 @@ export default async function EventSignupPage({
   const allSignups = await db.query.eventSignups.findMany({
     where: and(eq(eventSignups.eventId, id), eq(eventSignups.userId, session.userId)),
   });
-  const activeSignups = allSignups.filter((s) => s.status !== 'withdrawn');
+  // One turned down stays on record beside a later one with another character: the later one is theirs now.
+  const standing = allSignups.filter((s) => s.status !== 'withdrawn');
+  const activeSignups = standing.some((s) => s.status !== 'rejected') ? standing.filter((s) => s.status !== 'rejected') : standing;
   const signup =
     activeSignups.find((s) => s.profileData && s.profileData !== '{}') ??
     activeSignups[0] ??
@@ -294,7 +298,8 @@ export default async function EventSignupPage({
   const clanSides = sides?.teams.length
     ? {
         own: Object.fromEntries(seatRows.flatMap((s) => { const t = sides.own.get(s.accountId); return t ? [[s.id, t] as const] : []; })),
-        hostTeamId: sides.byClan.get(event.clanId)?.id ?? null,
+        // A guest starts on the side the rest of their characters play for, else the host's.
+        startTeamId: [...sides.own.values()][0]?.id ?? sides.byClan.get(event.clanId)?.id ?? null,
       }
     : null;
 
@@ -353,7 +358,7 @@ export default async function EventSignupPage({
                 cap: placement === 'pick' ? event.teamCap : null,
               }
             : clanSides && sides
-              ? { teams: sides.teams, requestedTeamId: signup?.requestedTeamId ?? clanSides.hostTeamId, mode: 'clan' }
+              ? { teams: sides.teams, requestedTeamId: signup?.requestedTeamId ?? clanSides.startTeamId, mode: 'clan' }
               : null
         }
         clanSides={clanSides?.own ?? null}
@@ -367,6 +372,8 @@ export default async function EventSignupPage({
           startDate: event.startDate,
         }}
         myAccounts={myAccounts}
+        otherCharacters={others}
+        guestFee={event.guestSignupFee}
         hasAnyCharacter={hasAnyCharacter}
         maxAccounts={maxAccounts}
         signedUpMemberIds={signedUpMemberIds}

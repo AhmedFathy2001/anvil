@@ -124,7 +124,14 @@ export async function completeHeldEntries(opts: { clanId: number; seatId: number
     const team = invite ? await db.query.teams.findFirst({ where: eq(teams.id, invite.teamId) }) : null;
     // The invite is checked again now, exactly as the form checks it: it may have been turned off,
     // run out or expired while they waited, and then it is the host's call like any other entry.
-    const good = !!invite && !!team && team.eventId === event.id && event.signupsEnabled !== false && checkInvite(invite, { now: Date.now(), eventId: event.id, signupsOpen: true }).ok;
+    // Nor does it outrank a no the host has given this person since (lib/eventSignupSubmit).
+    const turnedDown =
+      signup.userId != null &&
+      !!(await db.query.eventSignups.findFirst({
+        where: and(eq(eventSignups.eventId, event.id), eq(eventSignups.userId, signup.userId), eq(eventSignups.status, 'rejected')),
+        columns: { id: true },
+      }));
+    const good = !turnedDown && !!invite && !!team && team.eventId === event.id && event.signupsEnabled !== false && checkInvite(invite, { now: Date.now(), eventId: event.id, signupsOpen: true }).ok;
     const took = good
       ? (
           await db

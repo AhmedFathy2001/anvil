@@ -223,12 +223,18 @@ async function hasGrantIn(clanId: number, playerId: number): Promise<boolean> {
   return row.length > 0;
 }
 
+/** The host's yes to this very person for this event: an invitation by name, or a request they approved. */
+export async function invitedByName(eventId: number, playerId: number): Promise<boolean> {
+  const row = await db.query.eventInvites.findFirst({
+    where: and(eq(eventInvites.eventId, eventId), eq(eventInvites.playerId, playerId)),
+    columns: { id: true },
+  });
+  return !!row;
+}
+
 /** Invited personally, or as part of a clan they are in. */
 export async function invitedToEvent(eventId: number, playerId: number): Promise<boolean> {
-  const byName = await db.query.eventInvites.findFirst({
-    where: and(eq(eventInvites.eventId, eventId), eq(eventInvites.playerId, playerId)),
-  });
-  if (byName) return true;
+  if (await invitedByName(eventId, playerId)) return true;
 
   // Any clan they hold a seat in, that has been invited. A member or guest seat: an event player's
   // seat in a clan (lib/eventPlayers) does not make them part of it, so it carries no clan invite.
