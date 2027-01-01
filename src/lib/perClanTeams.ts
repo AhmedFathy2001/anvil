@@ -22,7 +22,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Exec = typeof db | Tx;
 
 /** Every clan with a side on this board: its host, the co-hosts who said yes, and clans it invited. */
-async function onTheBoard(eventId: number, clanId: number, exec: Exec): Promise<boolean> {
+export async function onTheBoard(eventId: number, clanId: number, exec: Exec = db): Promise<boolean> {
   // clan-scope: global -- answers whether one clan has a side on an event the caller already resolved.
   const [[ev], [cohost], [invited]] = await Promise.all([
     exec.select({ clanId: events.clanId }).from(events).where(eq(events.id, eventId)),

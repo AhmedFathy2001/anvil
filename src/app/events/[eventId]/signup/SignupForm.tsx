@@ -758,14 +758,16 @@ export default function SignupForm({
 
       {/* WHO TO PAY, BEFORE THEY COMMIT. The payment report below only exists once a sign-up does,
           so somebody deciding whether to enter used to see a price and no one to give it to. */}
-      {event.signupFee && !existingSignup ? <FeeWhoToPay eventId={eventId} amount={event.signupFee} creator={creator} /> : null}
+      {event.signupFee && !existingSignup ? (
+        <FeeWhoToPay eventId={eventId} teamId={inviteToUse?.teamId ?? clanSide?.id ?? requestedTeamId} inviteToken={inviteToUse?.token ?? null} amount={event.signupFee} creator={creator} />
+      ) : null}
 
       {/* Per-account fee summary (multi-account 'per-account' fee mode — one fee per entered account). */}
       {accountFees.length > 1 && (
         <div className="border border-card-border rounded-xl p-4 bg-card-bg space-y-2">
           <h2 className="text-sm font-bold flex items-center gap-2">
             <span className="w-1 h-4 bg-gold rounded-full" />
-            Fees · one per account
+            Fees, one per account
           </h2>
           <ul className="space-y-1 text-sm">
             {accountFees.map((f, i) => (
@@ -783,7 +785,7 @@ export default function SignupForm({
 
       {/* Fee status + optional payment report (only if a fee row exists) */}
       {fee && existingSignup && (
-        <PaymentReportSection eventId={eventId} fee={fee} isLocked={isLocked} creator={creator} />
+        <PaymentReportSection key={seatedTeam?.id ?? existingSignup.requestedTeamId ?? 0} eventId={eventId} fee={fee} isLocked={isLocked} creator={creator} />
       )}
 
       <div ref={formTopRef} />
@@ -1141,6 +1143,7 @@ function PaymentReportSection({
   creator?: boolean;
 }) {
   const [collectors, setCollectors] = useState<FeeCollectorOption[]>([]);
+  const [clanName, setClanName] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [reportedId, setReportedId] = useState<number | null>(fee.reportedCollectorUserId);
   const [saving, setSaving] = useState(false);
@@ -1155,6 +1158,7 @@ function PaymentReportSection({
       .then((data) => {
         if (cancelled) return;
         setCollectors(data.collectors ?? []);
+        setClanName(data.clanName ?? null);
         setLoaded(true);
       })
       .catch(() => {
@@ -1194,21 +1198,21 @@ function PaymentReportSection({
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold flex items-center gap-2">
           <span className="w-1 h-4 bg-gold rounded-full" />
-          Fee · {fee.amount.toLocaleString()} gp
+          Fee: {fee.amount.toLocaleString()} gp
         </h2>
         <FeeStatusBadge status={currentStatus} />
       </div>
 
       <div className="rounded-lg bg-blue-500/10 border border-blue-500/25 p-3 text-xs text-blue-300">
         <strong className="font-semibold text-blue-200">How to pay:</strong> trade {fee.amount.toLocaleString()} gp in-game to{' '}
-        {creator ? 'the host or one of their staff' : 'one of the clan staff'} below. Then pick who you paid here — it&apos;s your proof if anyone asks later.
+        {creator ? 'the host or one of their staff' : `one of ${clanName ? `${clanName}’s` : 'the clan'} staff`} below. Then pick who you paid here — it&apos;s your proof if anyone asks later.
       </div>
 
       {!loaded && <p className="text-xs text-text-muted">Loading who collects fees…</p>}
 
       {loaded && collectors.length === 0 && (
         <p className="text-xs text-text-muted">
-          {creator ? 'Ask the host who to pay.' : <>Ask your clan&apos;s staff on Discord who to pay.</>}
+          {creator ? 'Ask the host who to pay.' : <>Ask {clanName ? `${clanName}’s` : 'your clan’s'} staff on Discord who to pay.</>}
         </p>
       )}
 
@@ -1228,7 +1232,7 @@ function PaymentReportSection({
               { value: '', label: 'Nobody yet' },
               ...collectors.map((c) => ({
                 value: String(c.id),
-                label: `${c.displayName}${c.discordUsername ? ` (@${c.discordUsername})` : ''} · ${c.role}`,
+                label: `${c.displayName}${c.discordUsername ? ` (@${c.discordUsername})` : ''}, ${c.role}`,
               })),
             ]}
           />
@@ -1280,38 +1284,37 @@ function FeeStatusBadge({ status }: { status: string }) {
  * report uses (any signed-in viewer may), and falls back to "the clan's treasurer" when it is empty
  * or will not load.
  */
-function FeeWhoToPay({ eventId, amount, creator = false }: { eventId: number; amount: number; creator?: boolean }) {
+function FeeWhoToPay({ eventId, teamId, inviteToken, amount, creator = false }: { eventId: number; teamId: number | null; inviteToken: string | null; amount: number; creator?: boolean }) {
   const [names, setNames] = useState<string[] | null>(null);
+  const [clanName, setClanName] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    clanFetch(`/api/events/${eventId}/signup/report-payment`)
+    const joining = teamId != null ? `?team=${teamId}${inviteToken ? `&invite=${inviteToken}` : ''}` : '';
+    clanFetch(`/api/events/${eventId}/signup/report-payment${joining}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { collectors?: FeeCollectorOption[] } | null) => {
+      .then((d: { collectors?: FeeCollectorOption[]; clanName?: string | null } | null) => {
         if (!alive) return;
-        // Treasurers first: collecting is their job, the admins are the fallback.
-        const sorted = [...(d?.collectors ?? [])].sort(
-          (a, b) => Number(b.role === 'treasurer') - Number(a.role === 'treasurer'),
-        );
-        setNames(sorted.map((c) => c.displayName));
+        setNames((d?.collectors ?? []).map((c) => c.displayName));
+        setClanName(d?.clanName ?? null);
       })
       .catch(() => alive && setNames([]));
     return () => {
       alive = false;
     };
-  }, [eventId]);
+  }, [eventId, teamId, inviteToken]);
 
   const who =
     names == null || names.length === 0
       ? creator
         ? 'the host'
-        : 'the clan’s treasurer'
+        : clanName ? `${clanName}’s treasurer` : 'the clan’s treasurer'
       : names.length <= 3
         ? names.join(', ').replace(/, ([^,]*)$/, ' or $1')
-        : `${names.slice(0, 3).join(', ')} or another ${creator ? 'of the host’s staff' : 'clan admin'}`;
+        : `${names.slice(0, 3).join(', ')} or another ${creator ? 'of the host’s staff' : `${clanName ?? 'clan'} admin`}`;
   return (
     <p className="rounded-xl border border-card-border bg-card-bg px-4 py-3 text-xs text-text-muted">
       <strong className="font-semibold text-foreground">Fee:</strong> trade {amount.toLocaleString()} gp in-game to{' '}
-      <span className="text-foreground">{who}</span>. You can report your payment after you sign up.
+      <span className="text-foreground">{who}</span>{clanName && !creator && names && names.length > 0 && names.length <= 3 ? `, from ${clanName}` : ''}. You can report your payment after you sign up.
     </p>
   );
 }
