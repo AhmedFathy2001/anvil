@@ -3,8 +3,10 @@
 // holds more than a small share of the points, so nobody wins by camping one boss.
 
 import { ladderPoints, levelPoints, type ContentLevel } from '@/lib/contentLevels';
+import type { TileConditions } from '@/lib/tileConditions';
 import { activePlayers } from './board';
 import { amountsOf, deal, paidHours, partsOf, rateOf, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
+import { isOff, type DrawKey } from './draws';
 import type { DealtTile, Pace, PoolTask, TaskKind } from './types';
 
 export interface LadderGroup {
@@ -32,15 +34,15 @@ export interface LadderSettings {
   team: number;
   /** How sweaty the clan is: how long its players are on, and how many of them can do the hard things. */
   pace: Pace;
+  /** Players the host expects in one raid. A full party when absent. */
+  raidTeam?: number;
   /** Steps per ladder. */
   steps: number;
   /** Tiles wanted from each level, level 1 first. */
   perLevel: number[];
   kinds: Record<LadderKind, boolean>;
-  /** Deal player kills too. Off unless the host asks: they are easy to fake. */
-  pvp?: boolean;
-  /** Leave out XP in the skills any fighting trains. Slayer stays. */
-  noCombatXp?: boolean;
+  /** Kinds of tile the host keeps off (./draws). Only player kills when absent. */
+  off?: readonly DrawKey[];
   /** Groups the host asked to leave out. */
   out: string[];
   /** Families the board already covers. */
@@ -156,7 +158,14 @@ export const isLongShot = (t: PoolTask, days: number) => t.kind === 'drop' && 1 
 const USUAL_PARTY = 8;
 
 /** Players this team can put in one raid, everybody's clear counting. 1 for anything that isn't a raid. */
-export const partyFor = (t: PoolTask, s: Pick<LadderSettings, 'days' | 'team' | 'pace'>) => Math.min(t.party ?? 1, activePlayers(s));
+export const partyFor = (t: PoolTask, s: Pick<LadderSettings, 'days' | 'team' | 'pace' | 'raidTeam'>) => Math.min(t.party ?? 1, activePlayers(s), (t.mix === 'raids' && s.raidTeam) || Infinity);
+
+/** Players a raid tile can't be done without: "five or more inside", "three of your team". */
+function playersNeeded(t: PoolTask): number {
+  const c = t.mix === 'raids' ? (t.row.conditions as TileConditions | null | undefined) : null;
+  const sizes = (c?.raids ?? []).map((r) => (r.party && r.party.op !== 'lte' ? r.party.n : 1));
+  return Math.max(t.mix === 'raids' ? t.crew ?? 1 : 1, sizes.length ? Math.min(...sizes) : 1);
+}
 
 function ladder(task: PoolTask, steps: number, longest: number, rand: () => number, party = 1): number[] {
   // One raid with a full party already gives everybody's clear, so nothing smaller is worth a step.
@@ -213,13 +222,13 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const byGroup = new Map(groups.map((g) => [g.group, g]));
   const total = s.perLevel.reduce((a, x) => a + x, 0);
   // A set scored piece by piece stands in for the same thing as one tile, unless the host left it out.
-  const replaced = new Set(pool.flatMap((t) => (t.replaces && s.kinds[t.kind as LadderKind] && !s.out.includes(t.group) ? t.replaces : [])));
+  const replaced = new Set(pool.flatMap((t) => (t.replaces && !isOff(t, s.off) && s.kinds[t.kind as LadderKind] && !s.out.includes(t.group) ? t.replaces : [])));
   const takenIds = new Set(pool.filter((t) => s.taken.includes(t.family)).map((t) => t.id));
   /** A piece and its set never both: whichever was dealt first stays. */
   const dealt = new Set(locked.flatMap((g) => g.extras.map((t) => t.id)));
   const covered = new Set(locked.flatMap((g) => g.extras.flatMap((t) => t.covers ?? [])));
   const clashes = (t: PoolTask) => covered.has(t.id) || (t.covers ?? []).some((id) => dealt.has(id));
-  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && (!t.pvp || !!s.pvp) && !(t.combatXp && s.noCombatXp) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
+  const allowed = (t: PoolTask) => t.kind !== 'own' && !t.again && (t.kind === 'drop' || t.star) && !isOff(t, s.off) && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !(s.raidTeam && playersNeeded(t) > s.raidTeam) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
   // Of tiles that fill each other, one for this list, drawn here so it isn't always the hardest.
   const theOne = new Map<string, string | null>(locked.flatMap((g) => (g.task?.oneOf ? [[g.task.oneOf, null] as const] : [])));

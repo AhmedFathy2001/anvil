@@ -11,6 +11,7 @@
 
 import type { ContentLevel } from '@/lib/contentLevels';
 import { amountsOf, deal, seeded, shuffled, timeOf, type Difficulty } from './deal';
+import { isOff, type DrawKey } from './draws';
 import { middleOf } from './kinds';
 import { MIXES, type BoardSquare, type DealtTile, type Mix, type Pace, type PoolTask } from './types';
 
@@ -80,10 +81,8 @@ export interface BoardSettings {
   mix: Record<Mix, 0 | 1 | 2>;
   /** Draw from the clan's own library tasks too. */
   own: boolean;
-  /** Deal player kills too. Off unless the host asks: they are easy to fake. */
-  pvp?: boolean;
-  /** Leave out XP in the skills any fighting trains. Slayer stays. */
-  noCombatXp?: boolean;
+  /** Kinds of tile the host keeps off (./draws). Only player kills when absent. */
+  off?: readonly DrawKey[];
   /** Families the host asked to leave out. */
   out: string[];
 }
@@ -132,7 +131,7 @@ export function fits(t: DealtTile, s: BoardSettings, loose = false, above = 0): 
     if (task.kind === 'xp' ? t.hours < HARD_XP_HOURS : task.level < (LOWER_TOP.includes(task.mix) && s.mix[task.mix] === 2 ? low - 1 : low)) return false;
   }
   if (task.kind === 'own') return s.own;
-  return task.star && (!task.pvp || !!s.pvp) && !(task.combatXp && s.noCombatXp) && s.mix[kindOn(task, s.mix)] > 0;
+  return task.star && !isOff(task, s.off) && s.mix[kindOn(task, s.mix)] > 0;
 }
 
 /** A task at an amount, timed for the clan this board is for. */
