@@ -209,6 +209,14 @@ test('somebody in one of the clans can sign up with a character that isn’t, as
   assert.deepEqual(both.map((x) => x.status).sort(), ['pending', 'rejected'], 'their clan character may ask again, and the host still decides');
   await db.update(s.events).set({ signupsAutoApprove: false }).where(eq(s.events.id, E));
 
+  // A link kept for a character staff had yet to confirm is not used after the host's no.
+  const { completeHeldEntries, noteHeldInvite } = await import('../src/lib/heldEntries.ts');
+  const waits = both.find((x) => x.status === 'pending')!;
+  const [link] = await db.select().from(s.teamInvites).where(eq(s.teamInvites.token, 'g5d4udvb42ax2n7y'));
+  await noteHeldInvite({ clanId: host, seatId: waits.clanMemberId!, signupId: waits.id, eventId: E, inviteId: link.id });
+  const done = await completeHeldEntries({ clanId: host, seatId: waits.clanMemberId!, actorUserId: null, by: 'plugin' });
+  assert.deepEqual([done.approved.length, done.waiting.length], [0, 1]);
+
   // Staff closed its place in the event, or ended its seat in the clan: not offered.
   await db.update(s.clanMemberships).set({ leftAt: now }).where(eq(s.clanMemberships.id, seatRow.id));
   assert.deepEqual(await otherCharactersFor(event, p.id, seats), []);
