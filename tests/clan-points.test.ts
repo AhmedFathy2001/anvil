@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cleanPointsConfig, mutualThanks, parseGp, pointTotals, shareOf, thanksRefusal, tilePoints, weekOf } from '../src/lib/clanPoints.ts';
+import { cleanPointsConfig, creditedSeat, leastGain, mutualThanks, parseGp, pointTotals, shareOf, thanksRefusal, tilePoints, tookPart, weekOf } from '../src/lib/clanPoints.ts';
 import { checkReq, cleanReq, emptyFacts, reqWords } from '../src/lib/rankLadders.ts';
 
 test('settings: defaults fill in, numbers are clamped, off unless switched on', () => {
@@ -89,4 +89,26 @@ test('rank needs: clan points and splits', () => {
   assert.equal(reqWords(pts), '100 clan points');
   assert.equal(reqWords(spl), '500m gp given in splits the plugin saw in the last 90 days');
   assert.equal(reqWords(def), '3 drops split');
+});
+
+test('taking part: a drop, or enough XP or kills on tiles the hiscores count', () => {
+  const cfg = cleanPointsConfig({ on: true, min: { xp: 50_000, kills: 5 } });
+  const none = { submissions: 0, activeDays: 0, xpGained: 0, kcGained: 0 };
+  assert.equal(tookPart(cfg, none), false);
+  assert.equal(tookPart(cfg, { ...none, submissions: 1 }), true);
+  assert.equal(tookPart(cfg, { ...none, xpGained: 49_999, kcGained: 4 }), false);
+  assert.equal(tookPart(cfg, { ...none, xpGained: 50_000 }), true);
+  assert.equal(tookPart(cfg, { ...none, kcGained: 5 }), true);
+  assert.deepEqual([leastGain(cfg, 'skill'), leastGain(cfg, 'boss'), leastGain(cfg, 'efficiency')], [50_000, 5, 1]);
+  assert.deepEqual(cleanPointsConfig({ min: { xp: 0, kills: -3 } }).min, { xp: 1, kills: 1 });
+});
+
+test('an event several clans run pays one seat: the clan they played for, the character they played', () => {
+  const seat = (id: number, clanId: number, accountId: number, kind = 'member') => ({ id, clanId, accountId, kind });
+  const seats = [seat(1, 10, 100, 'guest'), seat(2, 20, 100), seat(3, 20, 101)];
+  assert.equal(creditedSeat(seats, 101, [20, 10])?.id, 3);
+  assert.equal(creditedSeat(seats, 100, [10, 20])?.id, 1);
+  assert.equal(creditedSeat(seats, 100, [30, 20])?.id, 2, 'not in the clan they filled in for: their own');
+  assert.equal(creditedSeat(seats, 999, [10, 20].reverse())?.id, 2, 'an unlisted alt pays the person’s own seat');
+  assert.equal(creditedSeat([], 100, [10]), null);
 });

@@ -21,6 +21,11 @@ export interface PointsConfig {
   windowDays: number;
   /** Points per automatic source; 0 turns it off. `tileCap`: most tile points from one event. */
   auto: { event: number; top3: number; tile: number; tileCap: number; week: number; weekly: number };
+  /**
+   * The smallest gain that counts as taking part: in a SOTW or BOTW, and in an event for somebody who
+   * only worked on XP or kill tiles. A wave-counted boss counts waves as kills.
+   */
+  min: { xp: number; kills: number };
   /** /thanks: points to the person thanked, how many a giver may send a week. */
   thanks: { on: boolean; points: number; perWeek: number };
   /** The most staff may give (or take back) in one award. */
@@ -33,6 +38,7 @@ export const DEFAULT_POINTS: PointsConfig = {
   on: false,
   windowDays: 90,
   auto: { event: 10, top3: 25, tile: 2, tileCap: 20, week: 3, weekly: 5 },
+  min: { xp: 10_000, kills: 1 },
   thanks: { on: true, points: 5, perWeek: 3 },
   staffMax: 50,
   splits: { on: true, minValue: 1_000_000 },
@@ -48,6 +54,7 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 export function cleanPointsConfig(raw: unknown): PointsConfig {
   const r = obj(raw);
   const a = obj(r.auto);
+  const m = obj(r.min);
   const t = obj(r.thanks);
   const s = obj(r.splits);
   const d = DEFAULT_POINTS;
@@ -62,6 +69,7 @@ export function cleanPointsConfig(raw: unknown): PointsConfig {
       week: int(a.week, 0, 100, d.auto.week),
       weekly: int(a.weekly, 0, 500, d.auto.weekly),
     },
+    min: { xp: int(m.xp, 1, 200_000_000, d.min.xp), kills: int(m.kills, 1, 100_000, d.min.kills) },
     thanks: { on: t.on !== false, points: int(t.points, 1, 100, d.thanks.points), perWeek: int(t.perWeek, 1, 20, d.thanks.perWeek) },
     staffMax: int(r.staffMax, 1, 1000, d.staffMax),
     splits: { on: s.on !== false, minValue: int(s.minValue, 0, 2_000_000_000, d.splits.minValue) },
@@ -82,6 +90,36 @@ export function weekOf(ms: number): string {
   const d = new Date(ms);
   const day = (d.getUTCDay() + 6) % 7; // Monday 0
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10);
+}
+
+/** Did they take part in an event? A credited drop or proof, or enough XP or kills on tiles the hiscores count. */
+export function tookPart(cfg: PointsConfig, f: { submissions: number; activeDays: number; xpGained: number; kcGained: number }): boolean {
+  return f.submissions > 0 || f.activeDays > 0 || f.xpGained >= cfg.min.xp || f.kcGained >= cfg.min.kills;
+}
+
+/** The smallest gain that places in a SOTW or BOTW. Efficiency is stored in thousandths of an hour: any counts. */
+export function leastGain(cfg: PointsConfig, type: string): number {
+  return type === 'skill' ? cfg.min.xp : type === 'boss' ? cfg.min.kills : 1;
+}
+
+export interface PointSeat {
+  id: number;
+  clanId: number;
+  accountId: number | null;
+  kind: string;
+}
+
+/**
+ * Which of somebody's seats an event's points go to, where several clans run it: one clan only, never
+ * each. The clan whose team they played for, then the clan of the seat they played with, then the host,
+ * then the rest; the first they are still in. There, the character they played, else a full member's seat.
+ */
+export function creditedSeat(seats: readonly PointSeat[], accountId: number | null, clanOrder: readonly (number | null)[]): PointSeat | null {
+  for (const clanId of clanOrder) {
+    const here = seats.filter((s) => s.clanId === clanId).sort((a, b) => a.id - b.id);
+    if (here.length) return here.find((s) => s.accountId === accountId) ?? here.find((s) => s.kind === 'member') ?? here[0];
+  }
+  return null;
 }
 
 /** Tile points for one event: per tile, capped. */

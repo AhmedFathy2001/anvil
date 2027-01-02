@@ -130,6 +130,32 @@ export async function findOrCreateAccount(input: {
   rsnNormalized: string;
   accountHash?: string | null;
 }, executor: DbExecutor = db): Promise<typeof accounts.$inferSelect> {
+  const known = await accountFor(input, executor);
+  if (known) return known;
+
+  const [person] = await executor.insert(players).values({ displayName: input.rsn }).returning();
+  const values = {
+    playerId: person.id,
+    rsn: input.rsn,
+    rsnNormalized: input.rsnNormalized,
+    accountHash: input.accountHash ?? null,
+  };
+  const [created] = await executor.insert(accounts).values(values).onConflictDoNothing().returning();
+  if (created) return created;
+
+  // Somebody else created it between the look and the insert: two clanmates' plugins report the same
+  // new member in the same second. Use theirs, and drop the person made for ours.
+  await executor.delete(players).where(eq(players.id, person.id));
+  const theirs = await accountFor(input, executor);
+  if (!theirs) throw new Error('account insert conflicted with a row that cannot be found');
+  return theirs;
+}
+
+/** The account already on file for this hash or name, or null. */
+async function accountFor(
+  input: { rsnNormalized: string; accountHash?: string | null },
+  executor: DbExecutor,
+): Promise<typeof accounts.$inferSelect | null> {
   // Hash first: it survives renames, so it identifies the account when the name no longer does.
   if (input.accountHash) {
     const [byHash] = await executor.select().from(accounts).where(eq(accounts.accountHash, input.accountHash)).limit(1);
@@ -144,18 +170,7 @@ export async function findOrCreateAccount(input: {
     }
     return byRsn;
   }
-
-  const [person] = await executor.insert(players).values({ displayName: input.rsn }).returning();
-  const [created] = await executor
-    .insert(accounts)
-    .values({
-      playerId: person.id,
-      rsn: input.rsn,
-      rsnNormalized: input.rsnNormalized,
-      accountHash: input.accountHash ?? null,
-    })
-    .returning();
-  return created;
+  return null;
 }
 
 /**
@@ -170,25 +185,42 @@ export async function findOrCreateSeat(
   accountId: number,
   options: { kind?: 'member' | 'guest'; source?: 'roster' | 'admin' | 'application' } = {},
 ): Promise<number> {
+  return (await seatAccount(clanId, accountId, options)).id;
+}
+
+/** findOrCreateSeat, also saying whether THIS call made the seat: of two at once, exactly one did. */
+export async function seatAccount(
+  clanId: number,
+  accountId: number,
+  options: { kind?: 'member' | 'guest'; source?: 'roster' | 'admin' | 'application' } = {},
+): Promise<{ id: number; created: boolean }> {
   // Member and guest seats only: an event player's seats (lib/eventPlayers) are per event and are
   // never "the" seat an account holds in a clan.
-  const [existing] = await db
-    .select({ id: clanMemberships.id })
-    .from(clanMemberships)
-    .where(and(eq(clanMemberships.clanId, clanId), eq(clanMemberships.accountId, accountId), ne(clanMemberships.kind, 'event')))
-    .limit(1);
-  if (existing) return existing.id;
+  const seatHere = async () => {
+    const [row] = await db
+      .select({ id: clanMemberships.id })
+      .from(clanMemberships)
+      .where(and(eq(clanMemberships.clanId, clanId), eq(clanMemberships.accountId, accountId), ne(clanMemberships.kind, 'event')))
+      .limit(1);
+    return row?.id ?? null;
+  };
+  const existing = await seatHere();
+  if (existing != null) return { id: existing, created: false };
 
-  const [seat] = await db
-    .insert(clanMemberships)
-    .values({
-      clanId,
-      accountId,
-      kind: options.kind ?? 'guest',
-      source: options.source ?? 'application',
-    })
-    .returning({ id: clanMemberships.id });
-  return seat.id;
+  const values = {
+    clanId,
+    accountId,
+    kind: options.kind ?? ('guest' as const),
+    source: options.source ?? ('application' as const),
+  };
+  const [seat] = await db.insert(clanMemberships).values(values).onConflictDoNothing().returning({ id: clanMemberships.id });
+  if (seat) return { id: seat.id, created: true };
+  // Seated here by another request in the meantime: that seat is the one.
+  const theirs = await seatHere();
+  if (theirs != null) return { id: theirs, created: false };
+  // Otherwise the clash is a member seat in ANOTHER clan, which must still fail, never pass silently.
+  const [forced] = await db.insert(clanMemberships).values(values).returning({ id: clanMemberships.id });
+  return { id: forced.id, created: true };
 }
 
 /**

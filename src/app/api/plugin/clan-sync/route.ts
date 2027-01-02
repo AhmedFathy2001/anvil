@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { trackOnce } from '@/lib/analytics';
 import { rosterSyncSay } from '@/lib/rosterSyncLines';
-import { findOrCreateAccount, findOrCreateSeat, updateAccountOfSeat } from '@/lib/roster';
+import { findOrCreateAccount, seatAccount, updateAccountOfSeat } from '@/lib/roster';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { memberSeatElsewhere } from '@/lib/guestAdmission';
 import { claimFromRoster, confirmOwnerTier, isOwnerTierRank, verificationOf } from '@/lib/clanVerification';
@@ -550,7 +550,8 @@ export async function POST(request: Request) {
   if (toInsert.length > 0) {
     // THE grant. Membership is never assumed anywhere else in the codebase — this sweep is the
     // in-game roster itself, so it is the one writer allowed to seat someone as a member.
-    const insertedRows: { id: number; rsn: string }[] = [];
+    const insertedRows: { id: number; rsn: string; rank: string | null }[] = [];
+    const seatsAtStart = new Set(existingRows.map((r) => r.id));
     for (const row of toInsert) {
       const account = await findOrCreateAccount({
         rsn: row.rsn,
@@ -575,23 +576,24 @@ export async function POST(request: Request) {
       const kind = heldBy == null ? ('member' as const) : ('guest' as const);
       if (heldBy != null) memberElsewhere.push(row.rsn);
 
-      const seatId = await findOrCreateSeat(clan.id, account.id, { kind, source: 'roster' });
+      // Two clanmates' plugins can push the same roster in the same second. Whoever seats the new
+      // member reports the join; the other must not log and announce it again.
+      const { id: seatId, created } = await seatAccount(clan.id, account.id, { kind, source: 'roster' });
+      if (!created && !seatsAtStart.has(seatId)) continue;
       await db
         .update(clanMemberships)
         .set({ kind, source: 'roster', rank: row.rank, lastSeenInClan: now, leftAt: null })
         .where(eq(clanMemberships.id, seatId));
-      insertedRows.push({ id: seatId, rsn: row.rsn });
+      insertedRows.push({ id: seatId, rsn: row.rsn, rank: row.rank });
     }
 
-    for (let i = 0; i < insertedRows.length; i++) {
-      const ins = insertedRows[i];
-      const src = toInsert[i];
+    for (const ins of insertedRows) {
       changes.push({ type: 'joined', rsn: ins.rsn, memberId: ins.id });
       auditPayload.push({
         clanId: clan.id,
         clanMemberId: ins.id,
         eventType: 'joined',
-        newValue: JSON.stringify({ rsn: ins.rsn, rank: src.rank }),
+        newValue: JSON.stringify({ rsn: ins.rsn, rank: ins.rank }),
         notes: 'Detected via clan-sync',
       });
       // Brand-new join → assign default + rank roles in Discord. Best-effort; the
