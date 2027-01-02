@@ -129,10 +129,10 @@ export function chooseSpecs(rooms: { name: string; phases: RoomPhase[] }[], o: C
       const hits = used.filter((u) => u.spend.hit === id && u.spend.drain !== id);
       const at = (us: typeof used) => list([...new Set(us.map((u) => u.boss))]);
       const first = used.findIndex((u) => u.spend.drain === id || u.spend.hit === id);
-      return { id, first, why: `spec: ${[...(drains.length ? [`a Defence drain on ${at(drains)}`] : []), ...(hits.length ? [`big hits on ${at(hits)}`] : [])].join(', ')}` };
+      return { id, first, opens: drains.length ? 0 : 1, why: `spec: ${[...(drains.length ? [`a Defence drain on ${at(drains)}`] : []), ...(hits.length ? [`big hits on ${at(hits)}`] : [])].join(', ')}` };
     })
     .filter((p) => p.first >= 0)
-    .sort((a, b) => a.first - b.first)
+    .sort((a, b) => a.first - b.first || a.opens - b.opens)
     .map(({ id, why }) => ({ id, why }));
   return { picks, saved: best.saved };
 }
