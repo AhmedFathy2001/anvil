@@ -194,7 +194,6 @@ test('raids: a switch is packed only for the time it saves', () => {
   assert.ok(armour.length > 3 && armour.every((s) => s >= 5), armour.join(', '));
   // The blowpipe shoots the swarms two and a half times as fast as the bow.
   assert.equal(l.phases.find((p) => p.key === 'swarms')?.stance?.weapon, 'Toxic blowpipe');
-  assert.ok(l.specs.some((s) => s.name === 'Dragon dagger'), 'for the core');
   assert.ok(!/soulreaper/i.test(l.phases.find((p) => p.key === 'p2-core')?.stance?.weapon ?? ''));
   assert.ok(l.casts!.includes('Resurrect Greater Ghost') && kinds(l, /^book of the dead$/i) === 1 && kinds(l, /^rune pouch$/i) === 1);
   assert.equal(l.spellbook, 'arceuus');

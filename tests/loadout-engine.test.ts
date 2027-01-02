@@ -205,7 +205,7 @@ test('ToB variants: Entry Mode is quicker and Hard Mode slower than Normal', () 
 
 // ── Tombs of Amascut ─────────────────────────────────────────────────────────────────────────
 
-test('ToA, max bank: Shadow worn, Twisted bow for Zebak and P2, Fang for Ba-Ba, Kephri, the core and P3; specs saved for P3', () => {
+test('ToA, max bank: Shadow worn, Twisted bow for Zebak and P2, Fang for Ba-Ba, Kephri, the core and P3; specs by what they save', () => {
   const l = run(TOA, maxPlayer());
   sane(l, MAX_BANK);
   assert.deepEqual(l.requirementsUnmet, []);
@@ -220,7 +220,7 @@ test('ToA, max bank: Shadow worn, Twisted bow for Zebak and P2, Fang for Ba-Ba, 
   assert.equal(phaseKit(l, 'p3'), 'melee', 'P3 is weaker to melee: the Fang, owned, stands');
   assert.equal(phaseKit(l, 'kephri'), 'melee');
   assert.equal(phase(l, 'kephri').stance?.type, 'stab');
-  assert.deepEqual(l.specs.map((s) => s.name), ['Bandos godsword', 'Dragon claws']);
+  assert.deepEqual(l.specs.map((s) => s.name).sort(), ['Bandos godsword', 'Dragon claws', 'Zaryte crossbow'], 'the maul and the warhammer stay home');
   assert.equal(reserved(l), 0, 'the raid’s supplies come in one bag');
   assert.ok(switchSlots(l) <= TOA.presets.max.switchBudget);
 });
@@ -236,7 +236,20 @@ test('ToA, mid bank: Trident worn, crossbow and hasta switches; no Fang, so P3 g
   assert.equal(phaseKit(l, 'p2-core'), 'melee');
   assert.equal(phaseKit(l, 'p3'), 'ranged');
   assert.match(phase(l, 'p3').why ?? '', /^no Osmumten's fang, so your ranged setup is faster here$/);
-  assert.ok((l.notes ?? []).includes('No damage spec for Wardens P3'));
+  assert.deepEqual(l.specs.map((s) => s.name), ['Toxic blowpipe'], 'the one carried anyway; the Dragon warhammer stays home');
+});
+
+test('ToA specs: a hammer is never brought, a Voidwaker is, and the ring is the Lightbearer only when there is something to spend it on', () => {
+  const plain = without(/godsword|claws|zaryte crossbow|dragon dagger/i);
+  for (const preset of ['learner', 'experienced', 'max'] as const)
+    for (const raidLevel of [150, 300, 540]) {
+      const bare = run(TOA, maxPlayer({ owned: plain, mode: { raidLevel } }), preset);
+      assert.deepEqual(bare.specs, [], `${preset} ${raidLevel}: only hammers owned`);
+      assert.notEqual(name(bare.worn.ring), 'Lightbearer');
+      const vw = run(TOA, maxPlayer({ owned: [...plain, idOf('Voidwaker')], mode: { raidLevel } }), preset);
+      assert.deepEqual(vw.specs.map((s) => s.name), ['Voidwaker'], `${preset} ${raidLevel}`);
+      assert.match(vw.why.find((w) => w.pick === 'Voidwaker')!.why, /^spec: big hits on Ba-Ba, .+ and the Wardens$/);
+    }
 });
 
 test('ToA: a higher raid level takes longer; no ranged weapon fails the Wardens P2 rule', () => {

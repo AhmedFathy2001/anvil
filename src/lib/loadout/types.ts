@@ -43,6 +43,8 @@ export interface PhaseProfile {
   role?: string;
   /** Styles that can damage it here. */
   allowed: Style[];
+  /** Styles a special attack can be used with here beside `allowed` (a godsword on Zebak). */
+  specStyles?: Style[];
   /** Styles the phase cannot be done without: each gets at least a weapon switch. */
   required?: Style[];
   /** Styles that cannot reach or hurt it (Zulrah in its pool: no melee). Never used here. */
@@ -333,6 +335,13 @@ export interface BossProfile {
   specs?: SpecSlot[];
   /** Spec weapons in the order the fight wants them (case-insensitive name patterns). Older form of `specs`. */
   spec?: { prefer: string[]; why: string };
+  /**
+   * A raid that fills the special bar after every boss: each boss's phases, fought on one bar. Its specs
+   * are then worked out from what each owned weapon saves (./raidSpecs), and `specs` is not read.
+   */
+  specRooms?: { name: string; phases: string[] }[];
+  /** Specials left out of that sum: what its guides say not to bring. */
+  specNever?: string[];
   /** A raid whose guides bring a thrall: the Book of the Dead and its runes, when owned. */
   thralls?: boolean;
   /** Other names the fight is picked by on the trip card (monster keys of a boss picked by hand). */
