@@ -126,12 +126,14 @@ export interface FightPick {
   role: string | null;
   /** Cheap gear in the Wilderness past what a death leaves you. */
   lowRisk: boolean | null;
+  /** Living off the raid's own supplies: a few potions packed, the rest gear. */
+  fewSupplies: boolean | null;
 }
-export const NO_FIGHT_PICK: FightPick = { onTask: null, variant: null, spot: null, cannon: null, team: null, role: null, lowRisk: null };
+export const NO_FIGHT_PICK: FightPick = { onTask: null, variant: null, spot: null, cannon: null, team: null, role: null, lowRisk: null, fewSupplies: null };
 
 export async function fightPickFor(accountId: number, contentKey: string): Promise<FightPick> {
   const v = (await prefsOf(accountId))[`fight:${contentKey.slice(0, 80)}`] as Partial<FightPick> | undefined;
-  return { onTask: typeof v?.onTask === 'boolean' ? v.onTask : null, variant: typeof v?.variant === 'string' ? v.variant : null, spot: typeof v?.spot === 'string' ? v.spot : null, cannon: typeof v?.cannon === 'boolean' ? v.cannon : null, team: typeof v?.team === 'number' && Number.isInteger(v.team) ? v.team : null, role: typeof v?.role === 'string' ? v.role : null, lowRisk: typeof v?.lowRisk === 'boolean' ? v.lowRisk : null };
+  return { onTask: typeof v?.onTask === 'boolean' ? v.onTask : null, variant: typeof v?.variant === 'string' ? v.variant : null, spot: typeof v?.spot === 'string' ? v.spot : null, cannon: typeof v?.cannon === 'boolean' ? v.cannon : null, team: typeof v?.team === 'number' && Number.isInteger(v.team) ? v.team : null, role: typeof v?.role === 'string' ? v.role : null, lowRisk: typeof v?.lowRisk === 'boolean' ? v.lowRisk : null, fewSupplies: typeof v?.fewSupplies === 'boolean' ? v.fewSupplies : null };
 }
 
 export async function saveFightPick(accountId: number, contentKey: string, patch: Partial<FightPick>): Promise<void> {

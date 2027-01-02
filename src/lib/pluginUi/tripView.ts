@@ -278,6 +278,7 @@ interface Resolved {
   teams?: FightChoice | null;
   roles?: FightChoice | null;
   risk?: { on: boolean } | null;
+  few?: { on: boolean } | null;
   cannon?: { on: boolean } | null;
   /** The monsters it was checked against (for an adjusted setup's DPS). */
   monsters?: Monster[];
@@ -501,7 +502,7 @@ async function resolveCheck(c: {
   let plan: TripPlan | undefined;
   let caLine: string | null = null;
   let task: { on: boolean } | null = null;
-  let picks: Pick<Resolved, 'versions' | 'places' | 'teams' | 'roles' | 'cannon' | 'risk'> = {};
+  let picks: Pick<Resolved, 'versions' | 'places' | 'teams' | 'roles' | 'cannon' | 'risk' | 'few'> = {};
   if (source === 'calc' && hasProfile(content.key)) {
     const holds = equivalentsFor([...c.worn, ...c.inventory, ...c.bank, ...(c.lootingBag ?? [])].map((i) => i.id), 'holds');
     const nameOf = (id: number) => c.nm.byId.get(id) ?? idx.item(id)?.n ?? baseItem(id)?.name ?? `Item ${id}`;
@@ -513,7 +514,7 @@ async function resolveCheck(c: {
       plan = got.plan;
       caLine = got.caLine;
       task = got.task;
-      picks = { versions: got.versions, places: got.places, teams: got.teams, roles: got.roles, cannon: got.cannon, risk: got.risk };
+      picks = { versions: got.versions, places: got.places, teams: got.teams, roles: got.roles, cannon: got.cannon, risk: got.risk, few: got.few };
       // The version fought is the one the numbers are for.
       const version = content.key.startsWith('m:') && got.versions ? idx.monster(got.versions.sel) : null;
       if (version) monsters = [version];
@@ -710,6 +711,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     roles: got.plan ? (got.roles ?? null) : null,
     cannon: got.plan ? (got.cannon ?? null) : null,
     risk: got.plan ? (got.risk ?? null) : null,
+    few: got.plan ? (got.few ?? null) : null,
     ca: got.plan && caEvery.length ? { options: caOptions.map((o) => ({ id: o.id, name: o.name, does: o.does, ...(caDone(o) ? { done: true } : {}) })), sel: ca, line: got.caLine ?? null, all: caAll } : null,
     ...withContent,
     ...setupList,
@@ -843,6 +845,7 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
     if (args.tk === '1' || args.tk === '0') await saveFightPick(viewer.accountId, content.key, { onTask: args.tk === '1' });
     if (args.cn === '1' || args.cn === '0') await saveFightPick(viewer.accountId, content.key, { cannon: args.cn === '1' });
     if (args.lr === '1' || args.lr === '0') await saveFightPick(viewer.accountId, content.key, { lowRisk: args.lr === '1' });
+    if (args.fs === '1' || args.fs === '0') await saveFightPick(viewer.accountId, content.key, { fewSupplies: args.fs === '1' });
     const gearIdx = await effectiveGearIndex();
     const raid = profileFor(content.key, gearIdx);
     const tm = Number(fields.tm ?? args.tm);

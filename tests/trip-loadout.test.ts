@@ -226,3 +226,41 @@ test('panel: the CA picker lists undone tasks by default, all tasks (done ticked
   assert.ok(none.includes('Not done yet'), 'every task done: the toggle is still there to show them');
   assert.ok(!all.includes(' · '));
 });
+
+// ── Few supplies, and a raid's text folded ───────────────────────────────────────────────────────
+
+test('"Few supplies" in ToA: four potions, more gear, room left for the raid’s own; never by itself, never on Learner', () => {
+  const run = (preset: Plan, fewSupplies: boolean | null, contentKey = 'toa') => {
+    const { worn, bank, holds } = trip(contentKey, preset, MAGIC_WORN, 500);
+    return loadoutFor({ contentKey, preset, idx, worn, inventory: [], bank, state: null, levels: LEVELS, raidLevel: 500, nameOf, holds, isRunePouch: () => false, fewSupplies })!;
+  };
+  const count = (g: ReturnType<typeof run>, ...kinds: string[]) => g.loadout.inventory.filter((s) => s && kinds.includes(s.kind)).length;
+  for (const plan of ['experienced', 'max'] as const) {
+    const few = run(plan, true);
+    const full = run(plan, null);
+    assert.equal(count(few, 'supply'), 4, plan);
+    assert.ok(count(full, 'supply') > 8, plan);
+    assert.ok(count(few, 'switch', 'spec') > count(full, 'switch', 'spec'), plan);
+    assert.equal(few.loadout.inventory.length, 28);
+    assert.ok(few.loadout.expectedTime <= full.loadout.expectedTime + 1, plan);
+    assert.deepEqual([few.few, full.few], [{ on: true }, { on: false }]);
+  }
+  assert.equal(run('learner', true).few, null);
+  assert.ok(count(run('learner', true), 'supply') > 8);
+  assert.equal(run('max', true, 'cox').few, null, 'only where the raid’s profile says what still comes along');
+});
+
+test('a raid’s card: one line a weapon, the rest behind "Why this setup"', () => {
+  const plan = toa('max').got!.plan;
+  assert.ok(plan.brief!.length < plan.info.length);
+  assert.equal(new Set(plan.brief!.map((l) => l.split(':')[0])).size, plan.brief!.length, 'each weapon once');
+  const check = withPlan({ rows: [], info: ['In your inventory: equip X'], unknown: [] }, plan);
+  assert.deepEqual(check.info, [...plan.brief!, 'In your inventory: equip X'], 'what to do stays in sight');
+  assert.deepEqual(check.more, plan.info);
+  const base = { region: '13454', regionName: 'the ToA lobby', content: { key: 'toa', name: 'Tombs of Amascut', short: 'ToA' }, fromRegion: true, source: 'calc' as const, sourceLine: 'x', guide: null, status: 'ready' as const, checkedAt: '05:27', hasOwn: false, canSave: true, options: [], monsters: [] };
+  const ui = JSON.stringify(tripPanelUi({ ...base, check, few: { on: false } }));
+  assert.ok(ui.includes('Why this setup') && ui.includes('"key":"trip-more"'));
+  assert.ok(ui.includes('Few supplies') && ui.includes('"fs":"1"'));
+  assert.ok(!ui.includes(' · '));
+  assert.equal(trip('vorkath', 'max').got!.plan.brief, undefined, 'a short fight keeps its lines');
+});

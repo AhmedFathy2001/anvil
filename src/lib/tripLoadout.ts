@@ -47,6 +47,8 @@ export interface TripPlan {
   unmet: string[];
   /** Static lines: the kit each part of the fight uses, switch and supply slots, warnings. */
   info: string[];
+  /** A fight of many parts in one line a weapon; `info` is then the detail behind it. */
+  brief?: string[];
 }
 
 export interface TripLoadoutInput {
@@ -83,6 +85,8 @@ export interface TripLoadoutInput {
   priceOf?: (id: number) => number | null;
   /** The card's "Low risk" in the Wilderness. Unset: on. */
   lowRisk?: boolean | null;
+  /** The card's "Few supplies" in a raid that gives its own. Unset: off. */
+  fewSupplies?: boolean | null;
   /** The card's "Bring the cannon". Unset: when it pays. */
   cannon?: boolean | null;
   /** "Rebuild around my picks": what the player fixed, by worn slot and packed item. */
@@ -105,7 +109,7 @@ export const hasProfile = (contentKey: string): boolean => contentKey.startsWith
 const ATTACK_TYPE: Record<string, string> = { stab: 'stab', slash: 'slash', crush: 'crush' };
 
 /** The engine's loadout for the player's bank, as a setup the check reads; null without a profile. */
-export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null; task: { on: boolean } | null; versions: FightChoice | null; places: FightChoice | null; teams: FightChoice | null; roles: FightChoice | null; cannon: { on: boolean } | null; risk: { on: boolean } | null } | null {
+export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null; task: { on: boolean } | null; versions: FightChoice | null; places: FightChoice | null; teams: FightChoice | null; roles: FightChoice | null; cannon: { on: boolean } | null; risk: { on: boolean } | null; few: { on: boolean } | null } | null {
   const profile = profileFor(inp.contentKey, inp.idx);
   if (!profile) return null;
   const preset = inp.preset ?? DEFAULT_PLAN;
@@ -151,6 +155,7 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
         noCannon: inp.cannon === false,
         ...(inp.priceOf ? { priceOf } : {}),
         anyRisk: inp.lowRisk === false,
+        fewSupplies: inp.fewSupplies === true,
         // The plugin reads Rigour and Augury; Piety is a quest's, so the level decides it.
         ...(inp.state?.pray ? { prayers: [...inp.state.pray, 'piety'] } : {}),
         owned,
@@ -203,7 +208,18 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
   const parts = ways?.some((r) => r.key === 'tank');
   const any = parts ? [] : [{ key: 'any', label: ways ? 'Fastest with your gear' : 'A bit of everything' }];
   const roles = offered.length > (ways ? 1 : 0) ? { label: ways && !parts ? 'How you fight it' : 'Your role', options: [...any, ...offered.map((r) => ({ key: r.key, label: r.label }))], sel: offered.find((r) => r.key === inp.role)?.key ?? (parts ? offered[0].key : 'any') } : null;
-  return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, versions, places: spots, teams, roles, cannon: loadout.cannon == null ? null : { on: loadout.cannon }, risk: loadout.lowRisk == null ? null : { on: loadout.lowRisk }, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
+  return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, versions, places: spots, teams, roles, cannon: loadout.cannon == null ? null : { on: loadout.cannon }, risk: loadout.lowRisk == null ? null : { on: loadout.lowRisk }, few: profile.raidSupplies && preset !== 'learner' && !rule?.constraints?.ownSupplies ? { on: inp.fewSupplies === true } : null, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
+}
+
+/** Past this many parts the card shows a line a weapon and folds the rest. */
+const MANY_PARTS = 4;
+
+/** "Osmumten's fang: Ba-Ba, Kephri, Wardens P3": "(enraged)" and the like only where another weapon does the other half. */
+function briefOf(byWeapon: Map<string, string[]>): string[] {
+  const bare = (n: string) => n.replace(/\s*\([^)]*\)$/, '');
+  const users = new Map<string, Set<string>>();
+  for (const [w, names] of byWeapon) for (const n of names) users.set(bare(n), (users.get(bare(n)) ?? new Set()).add(w));
+  return [...byWeapon].map(([w, names]) => `${w}: ${[...new Set(names.map((n) => (users.get(bare(n))!.size > 1 ? n : bare(n))))].join(', ')}`);
 }
 
 /**
@@ -218,6 +234,7 @@ export function planOf(l: Loadout, preset: Preset, nameOf: (id: number) => strin
   // "Tekton: Scythe of vitur on crush (Jab)": phases with one weapon and stance share a line.
   const byStance = new Map<string, string[]>();
   const phaseWhy: string[] = [];
+  const byWeapon = new Map<string, string[]>();
   for (const p of l.phases) {
     if (!p.kit) continue;
     let how: string;
@@ -227,6 +244,8 @@ export function planOf(l: Loadout, preset: Preset, nameOf: (id: number) => strin
     } else how = p.kit.startsWith('cast:') ? p.kit.slice(5) : (KIT_LABEL[p.kit] ?? p.kit);
     if (p.kit.startsWith('cast:')) how = `${how}, ${p.kit.slice(5)}`;
     if (p.pile) how = `${how}, hitting about ${Math.round(p.pile)} at once`;
+    const arm = p.stance ? (held.get(p.stance.weapon) ?? p.stance.weapon) : how;
+    byWeapon.set(arm, [...(byWeapon.get(arm) ?? []), p.name]);
     byStance.set(how, [...(byStance.get(how) ?? []), p.name]);
     if (p.why) phaseWhy.push(`${p.name}: ${p.why}`);
   }
@@ -256,6 +275,7 @@ export function planOf(l: Loadout, preset: Preset, nameOf: (id: number) => strin
     presets: PLAN_PRESETS.map((p) => ({ key: p.key, label: p.label })),
     blurb: PLAN_PRESETS.find((p) => p.key === preset)!.blurb,
     unmet: l.requirementsUnmet.map((u) => u.message),
+    ...(l.phases.length > MANY_PARTS ? { brief: briefOf(byWeapon) } : {}),
     info: [
       ...(l.spot && (l.cannon || l.phases.some((p) => p.pile)) ? [`Where: ${l.spot.key}${l.cannon ? ', with your cannon' : ''}`] : []),
       ...stances,
@@ -278,5 +298,5 @@ export function planOf(l: Loadout, preset: Preset, nameOf: (id: number) => strin
 export function withPlan(check: TripCheck, plan: TripPlan): TripCheck {
   const rows: TripRow[] = plan.unmet.map((line) => ({ group: 'gear', ok: false, line }));
   // The check's own "N switch slots packed, M free" counts what is packed now: the plan's line says it.
-  return { ...check, rows: [...check.rows, ...rows], info: [...plan.info, ...check.info.filter((l) => !/^\d+ switch slots? packed/.test(l))] };
+  return { ...check, rows: [...check.rows, ...rows], info: [...(plan.brief ?? plan.info), ...check.info.filter((l) => !/^\d+ switch slots? packed/.test(l))], ...(plan.brief ? { more: plan.info } : {}) };
 }

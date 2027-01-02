@@ -210,6 +210,12 @@ interface HitSpec {
   pray?: { share: number; min: number };
   /** Ancient godsword: 25 more damage, and up to 25 (15% of the target's hitpoints) healed, if it stays close. */
   sacrifice?: true;
+  /** The share of the max hit it deals where every hit is a max hit (the Wardens' core). Unset: `mean(1)`. */
+  full?: number;
+  /** Zaryte crossbow: a hit always sets off ruby bolts, 22% of the target's hitpoints up to 110. */
+  ruby?: true;
+  /** Only counted where a raid's specs are worked out room by room (./../loadout/raidSpecs). */
+  raids?: true;
 }
 const miss = (p: number) => 1 - p;
 /** Dragon claws: the first of four rolls to land sets the total (twice its own hit, on average). */
@@ -224,9 +230,14 @@ const HIT_SPECS: HitSpec[] = [
   { match: /^ancient godsword/i, cost: 50, acc: 2, mean: (p) => p * 0.55, vs: 'slash', sacrifice: true },
   { match: /^toxic blowpipe/i, cost: 50, acc: 2, mean: (p) => p * 0.75, heal: { share: 0.5, min: 0 } },
   { match: /^voidwaker/i, cost: 50, acc: 1, mean: () => 1 },
-  { match: /^dragon claws/i, cost: 50, acc: 1, mean: claws, vs: 'slash' },
-  { match: /^burning claws/i, cost: 35, acc: 1, mean: burning, vs: 'slash' },
+  { match: /^dragon claws/i, cost: 50, acc: 1, mean: claws, vs: 'slash', full: 2 },
+  { match: /^burning claws/i, cost: 35, acc: 1, mean: burning, vs: 'slash', full: 1.75 },
   { match: /^crimson kisten/i, cost: 50, acc: 1, mean: kisten, vs: 'crush' },
+  { match: /^dragon dagger/i, cost: 25, acc: 1.15, mean: (p) => p * 1.15, vs: 'slash', full: 2.3, raids: true },
+  // One roll for both hits.
+  { match: /^abyssal dagger/i, cost: 25, acc: 1.25, mean: (p) => p * 0.85, vs: 'slash', full: 1.7, raids: true },
+  { match: /^armadyl godsword/i, cost: 50, acc: 2, mean: (p) => p * 0.6875, vs: 'slash', full: 1.375, raids: true },
+  { match: /^zaryte crossbow/i, cost: 75, acc: 2, mean: (p) => p * 0.5, full: 1, ruby: true, raids: true },
 ];
 
 export interface SpecHit {
@@ -238,10 +249,11 @@ export interface SpecHit {
 }
 
 /** What one damage or healing spec does to this target on average; null for any other weapon. */
-export function specHit(loadout: Loadout, m: Monster, items: ItemLookup, rules: EffectRule[] = []): SpecHit | null {
+export function specHit(loadout: Loadout, m: Monster, items: ItemLookup, rules: EffectRule[] = [], opts: { raid?: boolean; alwaysMax?: boolean } = {}): SpecHit | null {
   const weapon = items(loadout.gear.weapon);
   const spec = HIT_SPECS.find((s) => s.match.test(weapon?.n ?? ''));
-  if (!spec || !weapon) return null;
+  if (!spec || !weapon || (spec.raids && !opts.raid)) return null;
+  const ruby = spec.ruby && /^ruby/i.test(items(loadout.gear.ammo)?.n ?? '');
   let best: SpecHit | null = null;
   stylesFor(weapon.c).forEach((s, style) => {
     if (loadout.avoidDefenceXp && givesDefenceXp(s)) return;
@@ -250,7 +262,7 @@ export function specHit(loadout: Loadout, m: Monster, items: ItemLookup, rules: 
     const idx = spec.vs === 'slash' ? 1 : spec.vs === 'crush' ? 2 : -1;
     const def = idx < 0 ? r.defenceRoll : Math.floor((m.lv[0] + 9) * (m.d[idx] + 64) * (1 + (m.raidLevel ?? 0) / 250));
     const p = hitChance(Math.floor(r.attackRoll * spec.acc), def);
-    const hit = r.maxHit * spec.mean(p);
+    const hit = opts.alwaysMax ? r.maxHit * (spec.full ?? spec.mean(1)) : ruby ? p * Math.min(110, 0.22 * m.hp) : r.maxHit * spec.mean(p);
     const back = (x?: { share: number; min: number }) => (x ? Math.max(hit * x.share, p * x.min) : 0);
     const got: SpecHit = {
       cost: spec.cost,

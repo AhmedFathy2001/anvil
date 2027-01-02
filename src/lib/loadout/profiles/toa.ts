@@ -10,7 +10,8 @@
 //   melee and ranged; its energy siphons are melee-only).
 // - Akkha: magic (his magic defence is +10), and a second style since he prays against the one he
 //   uses. The obelisk: magic or ranged (it resists melee).
-// - Specs: a drain, a Dragon dagger for the core (both hits land at the max), the damage specs saved for P3.
+// - Specs: whichever of the player's save the most (../raidSpecs). No hammers:
+//   every boss's drains stop early (10 to 40 levels). On the core each hit of a spec is a max hit.
 // - The raid's own supplies come in one stackable bag: a potion finished on the way makes its room.
 // - Raid level: every 5 levels add 2% to the bosses' hitpoints and defence (lib/tripCheck raidScaled).
 
@@ -32,12 +33,12 @@ export const TOA: BossProfile = {
     { key: 'kephri-end', name: 'Kephri (no shield)', monster: 'Kephri#Aggressive', share: 1, allowed: ['melee', 'ranged', 'magic'], tags: ['kalphite'], use: ['melee'] },
     // Any hit kills one, so only the weapon's speed counts. About 40 of the 52 are worth a shot.
     { key: 'swarms', name: 'Kephri’s swarms', monster: 'Scarab Swarm (Tombs of Amascut)', share: 40, allowed: ['ranged', 'magic'], alwaysMaxHit: true, maxHitCap: 10, fixedHp: true, raidHp: 0, entries: 2, use: ['swarms', 'ranged', 'main'] },
-    { key: 'zebak', name: 'Zebak', monster: 'Zebak#Normal', share: 1, allowed: ['ranged', 'magic'], use: ['ranged', 'main'] },
+    { key: 'zebak', name: 'Zebak', monster: 'Zebak#Normal', share: 1, allowed: ['ranged', 'magic'], specStyles: ['melee'], use: ['ranged', 'main'] },
     { key: 'akkha', name: 'Akkha', monster: 'Akkha', share: 1, allowed: ['melee', 'ranged', 'magic'], minStyles: 2, entries: 4, use: ['main', 'ranged', 'melee'] },
     { key: 'akkha-shadows', name: 'Akkha’s shadows', monster: "Akkha's Shadow", share: 4, allowed: ['melee', 'ranged', 'magic'], use: ['main', 'ranged'] },
     // A fifth of his hitpoints come back, and he prays against magic and ranged at once.
     { key: 'akkha-end', name: 'Akkha’s final stand', monster: 'Akkha', share: 0.2, allowed: ['melee'], immune: ['ranged', 'magic'], use: ['melee'] },
-    { key: 'p1', name: 'Wardens P1 (obelisk)', monster: 'Obelisk (Tombs of Amascut)', asName: 'Obelisk', share: 1, allowed: ['ranged', 'magic'], use: ['main', 'ranged'] },
+    { key: 'p1', name: 'Wardens P1 (obelisk)', monster: 'Obelisk (Tombs of Amascut)', asName: 'Obelisk', share: 1, allowed: ['ranged', 'magic'], specStyles: ['melee'], use: ['main', 'ranged'] },
     // Two or three times: the shield down, then the core out. Players steer for Elidinis' Warden, the easier one.
     { key: 'p2-tumeken', name: "Wardens P2 (Tumeken's)", monster: "Tumeken's Warden#Active", share: 0.5, allowed: ['ranged'], immune: ['melee', 'magic'], required: ['ranged'], accuracyDamage: true, use: ['ranged'] },
     { key: 'p2-elidinis', name: "Wardens P2 (Elidinis')", monster: "Elidinis' Warden#Active", share: 2, allowed: ['magic'], immune: ['melee', 'ranged'], required: ['magic'], accuracyDamage: true, entries: 2, use: ['main'] },
@@ -57,11 +58,24 @@ export const TOA: BossProfile = {
   ],
   rules: [],
   thralls: true,
-  specs: [
-    { weapons: ['^bandos godsword', '^elder maul', '^dragon warhammer', '^bone dagger'], why: 'spec: a drain on Ba-Ba, Zebak and the obelisk', missing: 'No Bandos godsword, Elder maul, Dragon warhammer or Bone dagger: no drain on the obelisk' },
-    { weapons: ['^dragon dagger', '^abyssal dagger'], phase: 'p2-core', why: 'spec on the Wardens’ core: two hits, both your max', missing: 'No Dragon dagger for the core' },
-    { weapons: ['^voidwaker', '^(burning|dragon) claws', '^zaryte crossbow'], phase: 'p3', why: 'spec: big hits, saved for Wardens P3', missing: 'No damage spec for Wardens P3' },
+  // A practised player's bag on a high raid level: one of each, the rest from the raid's own supplies.
+  raidSupplies: [
+    { kind: 'combat', count: 1 },
+    { kind: 'antipoison', count: 1 },
+    { kind: 'brew', count: 1 },
+    { kind: 'restore', count: 1 },
   ],
+  // Clearing a boss fills the special bar: each one's specs are worked out on a bar of its own.
+  specRooms: [
+    { name: 'Ba-Ba', phases: ['baba'] },
+    { name: 'Kephri', phases: ['kephri', 'kephri-end'] },
+    { name: 'Zebak', phases: ['zebak'] },
+    { name: 'Akkha', phases: ['akkha', 'akkha-shadows', 'akkha-end'] },
+    { name: 'the Wardens', phases: ['p1', 'p2-core', 'p3', 'p3-enrage'] },
+  ],
+  // The hammers drain by a share, and these bosses' drains stop after a few levels: the guides only bring one
+  // for a team with a Soulflame horn. The demonbane swords' small drains are no use here either.
+  specNever: ['^elder maul', '^dragon warhammer', '^(ember|arc|dark)light'],
   boosts: { melee: 'salts_melee', ranged: 'salts_ranged', magic: 'salts_magic' },
   // The guides' bags: 11 to 20 slots of gear, the rest brews, restores, one combat boost and a cure.
   presets: {

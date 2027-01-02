@@ -28,6 +28,7 @@ import { mergeMods, toughness } from '../dps/targets';
 import type { GearIndex } from '../dps/summary';
 import { SPELL_RUNES, ammoFits, calcSpell, raidScaled, staffRunes, usableHeld } from '../tripCheck';
 import { applyDrain, specDrain, specHit } from '../dps/specs';
+import { chooseSpecs, type RoomPhase, type SpecUse } from './raidSpecs';
 import { factsOf, type Bring, type FightFacts } from './fights';
 import { CANNONBALLS, CANNONBALLS_FROM, CANNON_PARTS, areaHits, areaMost, areaSpell, cannonDps, damageToKill, isArea, isCalm, isWild, pileAt, spotFor, spotsOf } from './groups';
 import { hitPastPrayer } from './profiles/auto';
@@ -37,7 +38,7 @@ import { BLIGHTED, SUPPLY_FORMS, SUPPLY_LABEL, pickSupplies } from './supplies';
 import { CHEAP, gp, KEPT, lossOf } from './risk';
 import { forTeam, rolesFor, teamOf, teamScaled, variantOf } from './team';
 import { hornHits, iceSlows, wayCost, type FightWay } from './ways';
-import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
+import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type PresetPlan, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
 
 export interface EngineInput {
   profile: BossProfile;
@@ -399,6 +400,12 @@ interface Build {
   phases: LoadoutPhase[];
   time: number;
   over: number;
+  /** What each phase is fought in, for working out its specials. */
+  fights: { t: Target; gear: Gear; kit: Kit; seconds: number }[];
+  /** The gear of each style's switch, for a special of another style than the phase's. */
+  gearOf: Partial<Record<Style, { gear: Gear; items: number }>>;
+  /** Seconds the special attacks take off the run (a raid's, worked out room by room). */
+  saved?: number;
 }
 
 /** A reviewed fight leaves its guides' style only for a setup this much faster. */
@@ -463,7 +470,9 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
   // A switch for bosses this route or role doesn't meet is no switch at all.
   const met = new Set(fight.phases.map((p) => p.key));
   const profile: BossProfile = { ...fight, ...(fight.jobs ? { jobs: fight.jobs.filter((j) => (!j.role || (j.role === player.mode?.role && !!team && rolesFor(input.profile, team, variant?.key).some((r) => r.key === j.role))) && (!j.phases || j.phases.some((k) => met.has(k)))) } : {}) };
-  const plan = profile.presets[preset];
+  const own = profile.presets[preset];
+  const few = player.fewSupplies && preset !== 'learner' && !player.constraints?.ownSupplies ? profile.raidSupplies : undefined;
+  const plan: PresetPlan = few ? { ...own, switchBudget: INV - few.reduce((n, l) => n + l.count, 0) - (profile.thralls ? 2 : 0), supplies: [...few, { kind: 'brew', count: INV, reserve: true }] } : own;
   const lv = player.levels;
   const unmet: Unmet[] = [];
   const warnings: string[] = [];
@@ -903,6 +912,96 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
    * Scorching bow does the shield better) are left in the bank and the slots go back to the rest.
    */
   function build(main: Style): Build | null {
+    if (!profile.specRooms || !specCount) return buildWith(main);
+    specPicks = [];
+    const bare = buildWith(main);
+    let best: Build | null = null;
+    if (bare) {
+      // With the Lightbearer's second helping of energy, and with the ring that hits harder instead.
+      for (const ring of plan.lightbearer && fixedWorn.ring == null && pool.some((x) => LIGHTBEARER.test(x.n)) ? [true, false] : [false]) {
+        const got = pickSpecs(bare, ring);
+        specPicks = got.picks;
+        bearer = ring;
+        const b = buildWith(main);
+        if (!b) continue;
+        b.saved = got.saved;
+        if (!best || b.time - b.saved < best.time - best.saved!) best = b;
+      }
+    }
+    specPicks = null;
+    bearer = true;
+    return best ?? bare;
+  }
+
+  let specPicks: { it: GearItem; why: string }[] | null = null;
+  let bearer = true;
+
+  /** The special attack weapons that save the most over the raid, each worth its slot. */
+  function pickSpecs(b: Build, ring: boolean): { picks: { it: GearItem; why: string }[]; saved: number } {
+    const fightOf = new Map(b.fights.map((f) => [f.t.p.key, f]));
+    const has = new Set([...Object.values(b.worn), ...b.packed.map((p) => p.id)]);
+    // Bolts for a crossbow's special go in the ammo slot: only when nothing worn needs it.
+    const bolts = needsAmmo(b.wornKit.weapon) ? [] : ammoPool;
+    const seen = new Set<string>();
+    const never = pats(profile.specNever);
+    const cands = weapons.filter((w) => {
+      if (never.some((re) => re.test(w.n))) return false;
+      if (fam(w.id) === fam(b.wornKit.weapon.id) || seen.has(fam(w.id))) return false;
+      seen.add(fam(w.id));
+      return true;
+    });
+    const uses = (f: Build['fights'][number], w: GearItem): SpecUse | null => {
+      const { t } = f;
+      if (t.p.accuracyDamage || t.p.maxHitCap || t.p.each) return null;
+      const style: Style = ofStyle(w, 'ranged') ? 'ranged' : 'melee';
+      if ((!t.p.allowed.includes(style) && !t.p.specStyles?.includes(style)) || (t.p.immune ?? []).includes(style)) return null;
+      const same = f.kit.style === style;
+      const from = same ? { gear: f.gear, items: 0 } : (b.gearOf[style] ?? { gear: f.gear, items: 0 });
+      const gear: Gear = { ...from.gear, weapon: w.id };
+      if (w.h2) delete gear.shield;
+      if (style === 'ranged' && needsAmmo(w)) {
+        const ammo = boltsFor(w, bolts);
+        if (!ammo) return null;
+        gear.ammo = ammo.id;
+      }
+      const loadout = { gear, style: 0, spell: null, dart: darts[0]?.id ?? null, stats: ctx.stats, prayer: ctx.prayers, boost: ctx.boosts[style] ?? null, onTask: ctx.onTask, avoidDefenceXp: ctx.avoidDefence };
+      // Its own swing, and the gear changed there and back.
+      const swing = (w.sp ?? 4) * TICK + (same ? 0 : 2 * TICK * Math.ceil((from.items + 1) / 3));
+      const hit = specHit(loadout, t.m, idx.item, idx.rules, { raid: true, alwaysMax: t.p.alwaysMaxHit });
+      if (hit) return { cost: hit.cost, swing, damage: Math.min(hit.damage, t.m.hp), left: [] };
+      const d = specDrain(loadout, t.m, idx.item, idx.rules);
+      if (!d) return null;
+      // The phase fought after one, two and three of them.
+      const left: number[] = [];
+      let m = t.m;
+      if (!t.p.alwaysMaxHit)
+        for (let n = 0; n < 3; n++) {
+          const step = specDrain(loadout, m, idx.item, idx.rules)?.expected ?? 0;
+          m = applyDrain(m, step);
+          const after = m === t.m ? null : dpsOnUncached(f.gear, f.kit, { ...t, m }, ctx);
+          left.push(after ? Math.min(f.seconds, secondsOf(t, after)) : f.seconds);
+        }
+      return { cost: d.spec.cost, swing, damage: Math.min(t.p.alwaysMaxHit ? d.maxHit : (d.hitChance * d.maxHit) / 2, t.m.hp), left };
+    };
+    const rooms = profile.specRooms!.map((room) => ({
+      name: room.name,
+      phases: room.phases.flatMap((k): RoomPhase[] => {
+        const f = fightOf.get(k);
+        if (!f || !Number.isFinite(f.seconds)) return [];
+        return [{ seconds: f.seconds, damage: f.t.damage, uses: new Map(cands.flatMap((w) => { const u = uses(f, w); return u ? [[w.id, u] as const] : []; })) }];
+      }),
+    }));
+    const got = chooseSpecs(rooms, { most: specCount, slotWorth: plan.slotWorth ?? 0, barSeconds: ring ? 150 : 300, free: has });
+    return { picks: got.picks.map((p) => ({ it: idx.item(p.id)!, why: p.why })), saved: got.saved };
+  }
+
+  /** The bolts a crossbow's special is loaded with: ruby where owned, else the hardest. */
+  function boltsFor(w: GearItem, from: GearItem[]): GearItem | undefined {
+    const ruby = (a: GearItem) => Number(/^zaryte crossbow/i.test(w.n) && /^ruby/i.test(a.n));
+    return from.filter((a) => ammoFits(w, a)).sort((a, b) => ruby(b) - ruby(a) || b.b[6] - a.b[6])[0];
+  }
+
+  function buildWith(main: Style): Build | null {
     fought = null;
     let first = buildOnce(main, new Set());
     if (!first) return null;
@@ -987,7 +1086,8 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
 
     // Spec weapons, in the order players use them.
     const specs: { it: GearItem; why: string; stepDown?: string }[] = [];
-    for (const slot of specSlots.slice(0, specCount)) {
+    if (specPicks) specs.push(...specPicks);
+    else for (const slot of specSlots.slice(0, specCount)) {
       const res = pats(slot.weapons);
       // A spec saved for a phase a CA limits: only a weapon of the styles left there.
       const only = slot.phase ? phaseStyles[slot.phase] : undefined;
@@ -1006,10 +1106,10 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
     // An ammo slot the weapon doesn't use: arrows for a bow brought for its special, else a blessing.
     if (worn.ammo == null && !needsAmmo(wornKit.weapon)) {
       const bow = specs.find((s) => needsAmmo(s.it))?.it;
-      const ammo = bow ? ammoPool.filter((a) => ammoFits(bow, a)).sort((a, b) => b.b[6] - a.b[6])[0] : ammoPool.filter((a) => a.b[8] > 0).sort((a, b) => b.b[8] - a.b[8])[0];
+      const ammo = bow ? boltsFor(bow, ammoPool) : ammoPool.filter((a) => a.b[8] > 0).sort((a, b) => b.b[8] - a.b[8])[0];
       if (ammo) worn.ammo = ammo.id;
     }
-    if (plan.lightbearer && specs.length && fixedWorn.ring == null) {
+    if (plan.lightbearer && bearer && specs.length && fixedWorn.ring == null) {
       const lb = pool.find((x) => LIGHTBEARER.test(x.n));
       if (lb) worn.ring = lb.id;
     }
@@ -1080,7 +1180,7 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
     };
     // One piece at a time, whichever switch it does the most for.
     // Slots the plan's supplies leave over cost nothing: any real gain fills them.
-    const spare = plan.slotWorth && !player.constraints?.ownSupplies ? INV - plan.supplies.reduce((n, l) => n + l.count, 0) - (profile.thralls || profile.cast ? 2 : 0) : 0;
+    const spare = plan.slotWorth && !player.constraints?.ownSupplies ? INV - plan.supplies.reduce((n, l) => n + (few && l.reserve ? 0 : l.count), 0) - (profile.thralls || profile.cast ? 2 : 0) : 0;
     while (piecesLeft > 0) {
       const from = packed.length + specs.length < spare ? Math.min(FREE_SLOT_WORTH, plan.slotWorth!) : (plan.slotWorth ?? 0.05);
       let best: { o: (typeof fits)[number]; add: { slot: Slot; id: number }[]; gain: number; cur: number; why?: string } | null = null;
@@ -1123,6 +1223,7 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
     const byKey = new Map(all.map((f) => [f.job.key, f]));
     let time = 0;
     const phases: LoadoutPhase[] = [];
+    const fights: Build['fights'] = [];
     for (const t of targets) {
       const opts: { f: Filled; s: number; dps: number; r: DpsResult }[] = [];
       const listed = phaseJobs(t, jobs).map((j) => byKey.get(j.key)).filter((f): f is Filled => !!f && !!f.kit);
@@ -1166,7 +1267,9 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
       }
       const s = (pick?.s ?? Infinity) + (t.p.downtime ?? 0);
       time += s;
-      const w = pick ? idx.item(effective(pick.f, t)?.weapon) : null;
+      const on = pick && effective(pick.f, t);
+      if (on) fights.push({ t, gear: on, kit: pick!.f.kit!, seconds: s });
+      const w = on ? idx.item(on.weapon) : null;
       phases.push({
         key: t.p.key,
         name: t.p.name,
@@ -1181,7 +1284,12 @@ function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
       });
     }
     for (const ph of phases) ph.timeShare = Number.isFinite(time) && time > 0 ? ph.seconds / time : 0;
-    return { main, wornKit, worn, filled: [mainFilled, ...filled], packed, specs, notes, extra, phases, time, over };
+    const gearOf: Build['gearOf'] = { [wornKit.style]: { gear: worn, items: 0 } };
+    for (const f of filled) {
+      const gear = f.kit && !f.byWorn && !f.job.cast && !gearOf[f.kit.style] ? effective(f, null) : null;
+      if (gear) gearOf[f.kit!.style] = { gear, items: packed.filter((p) => p.kit === f.kit!.key && p.slot !== 'weapon' && p.slot !== 'ammo').length };
+    }
+    return { main, wornKit, worn, filled: [mainFilled, ...filled], packed, specs, notes, extra, phases, time, over, fights, gearOf };
   }
   const unmetJobs = new Set<string>();
 
